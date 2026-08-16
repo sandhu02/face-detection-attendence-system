@@ -1,0 +1,97 @@
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.api.people import router as people_router
+from backend.api.cameras import router as cameras_router
+from backend.api.attendence import router as attendance_router
+from backend.database.models import Base
+from backend.database.session import engine
+from config.URLs import LOG_LEVEL, LOG_FILE, API_DEBUG
+
+# Setup logging
+log_dir = Path(LOG_FILE).parent
+log_dir.mkdir(parents=True, exist_ok=True)
+
+logging.basicConfig(
+    level=getattr(logging, LOG_LEVEL),
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+    handlers=[
+        logging.FileHandler(LOG_FILE),
+        logging.StreamHandler(),
+    ]
+)
+
+logger = logging.getLogger(__name__)
+
+# Initialize database
+try:
+    Base.metadata.create_all(bind=engine)
+    logger.info("Database tables created successfully")
+except Exception as e:
+    logger.error(f"Failed to create database tables: {e}")
+
+# Create FastAPI app
+app = FastAPI(
+    title="Campus Face Recognition Attendance System",
+    version="0.1.0",
+    debug=API_DEBUG,
+)
+
+# Add CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Adjust for production
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Include routers
+app.include_router(people_router)
+app.include_router(cameras_router)
+app.include_router(attendance_router)
+
+
+@app.get("/")
+def root():
+    """Health check endpoint."""
+    return {
+        "message": "Attendance System API",
+        "version": "0.1.0",
+        "status": "healthy",
+    }
+
+
+@app.get("/health")
+def health_check():
+    """Detailed health check."""
+    try:
+        from backend.database.session import SessionLocal
+        db = SessionLocal()
+        db.execute("SELECT 1")
+        db.close()
+        db_status = "healthy"
+    except Exception as e:
+        db_status = f"error: {str(e)}"
+        logger.error(f"Database health check failed: {e}")
+    
+    return {
+        "api": "healthy",
+        "database": db_status,
+    }
+
+
+@app.on_event("startup")
+async def startup_event():
+    """Run on application startup."""
+    logger.info("Starting Attendance System API")
+    logger.info(f"Debug mode: {API_DEBUG}")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    """Run on application shutdown."""
+    logger.info("Shutting down Attendance System API")

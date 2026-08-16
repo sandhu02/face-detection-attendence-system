@@ -1,0 +1,28 @@
+# Core dependencies for face recognition attendance system
+
+# Web Framework
+fastapi
+uvicorn[standard]
+
+# Database
+sqlalchemy
+psycopg2-binary
+pgvector
+
+# Computer Vision
+opencv-python
+numpy
+
+# Face Recognition
+insightface
+onnxruntime
+
+# Object Tracking
+motpy
+
+# Utilities
+python-dotenv
+python-multipart
+
+# Optional: For GPU acceleration
+# onnxruntime-gpu
