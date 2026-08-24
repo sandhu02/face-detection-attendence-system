@@ -160,14 +160,13 @@ def test_camera():
     try:
         from vision.detector import FaceDetector
         from vision.quality import FaceQualityAssessor
-        from config.URLs import CAMERA_CONFIGS, MIN_FACE_CONFIDENCE
+        from config.URLs import CAMERA_CONFIGS, MIN_FACE_CONFIDENCE, FRAME_SKIP_INTERVAL
         
         if not CAMERA_CONFIGS:
             print("✗ No cameras configured. Check .env file for CAMERA_CONFIGS")
             return False
         
         rtsp_url = CAMERA_CONFIGS[0].get("rtsp_url")
-        print(f"Connecting to: {rtsp_url[:50]}...")
         
         detector = FaceDetector()
         quality_assessor = FaceQualityAssessor()
@@ -178,9 +177,10 @@ def test_camera():
             print("✗ Could not connect to camera")
             return False
         
-        print("✓ Camera connected")
+        print(f"✓ Camera connected (processing every {FRAME_SKIP_INTERVAL} frames)")
         
         frame_count = 0
+        processed_count = 0
         detected_count = 0
         
         while True:
@@ -191,7 +191,14 @@ def test_camera():
             
             frame_count += 1
             
-            # Detect faces
+            if frame_count % FRAME_SKIP_INTERVAL != 0:
+                cv2.imshow("Face Detection", frame)
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+                continue
+            
+            processed_count += 1
+            
             detections = detector.detect(frame)
             detections = detector.filter_by_confidence(
                 detections,
@@ -204,12 +211,11 @@ def test_camera():
                 good_faces = len(quality_result["good_faces"])
                 
                 print(
-                    f"Frame {frame_count}: {len(detections)} faces detected, "
-                    f"{good_faces} high quality",
+                    f"Frame {frame_count} (processed {processed_count}): "
+                    f"{len(detections)} faces, {good_faces} high quality",
                     end="\r"
                 )
             
-            # Draw on frame
             for detection in detections:
                 x1, y1, x2, y2 = [int(v) for v in detection["bbox"]]
                 cv2.rectangle(frame, (x1, y1), (x2, y2), (0, 255, 0), 2)
@@ -223,7 +229,8 @@ def test_camera():
         cv2.destroyAllWindows()
         
         print(f"\n✓ Camera test complete")
-        print(f"  Frames processed: {frame_count}")
+        print(f"  Frames captured: {frame_count}")
+        print(f"  Frames processed: {processed_count}")
         print(f"  Frames with detections: {detected_count}")
         return True
         

@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.api.people import router as people_router
 from backend.api.cameras import router as cameras_router
 from backend.api.attendence import router as attendance_router
+from backend.api.auth import router as auth_router
+from backend.api.reports import router as reports_router
 from backend.database.models import Base
 from backend.database.session import engine
 from config.URLs import LOG_LEVEL, LOG_FILE, API_DEBUG
@@ -50,9 +52,17 @@ app.add_middleware(
 )
 
 # Include routers
+app.include_router(auth_router)
 app.include_router(people_router)
 app.include_router(cameras_router)
 app.include_router(attendance_router)
+app.include_router(reports_router)
+
+# Mount static storage directory
+from fastapi.staticfiles import StaticFiles
+import os
+os.makedirs("storage", exist_ok=True)
+app.mount("/storage", StaticFiles(directory="storage"), name="storage")
 
 
 @app.get("/")

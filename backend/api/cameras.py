@@ -190,3 +190,73 @@ async def toggle_camera(camera_id: int, active: bool):
         )
     finally:
         db.close()
+
+
+import asyncio
+import os
+from fastapi.responses import StreamingResponse
+
+@router.get("/{camera_id}/stream")
+async def get_camera_stream(camera_id: int):
+    """Serve a live MJPEG stream for a camera from its latest saved frame."""
+    async def frame_generator():
+        from config.URLs import STORAGE_PATH
+        live_path = os.path.join(STORAGE_PATH, f"live_{camera_id}.jpg")
+        
+        while True:
+            if os.path.exists(live_path):
+                try:
+                    with open(live_path, "rb") as f:
+                        frame_bytes = f.read()
+                    
+                    yield (b'--frame\r\n'
+                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+                except Exception:
+                    pass
+            else:
+                try:
+                    import cv2
+                    import numpy as np
+                    import time
+                    from datetime import datetime
+                    
+                    # Create a dark placeholder image
+                    img = np.zeros((360, 640, 3), dtype=np.uint8)
+                    cv2.rectangle(img, (0, 0), (640, 360), (22, 23, 29), -1)
+                    
+                    # Blinking warning indicator dot
+                    dot_color = (200, 32, 47) if int(time.time()) % 2 == 0 else (88, 95, 120)
+                    cv2.circle(img, (30, 30), 8, dot_color, -1)
+                    
+                    cv2.putText(img, "OFFLINE", (45, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 32, 47), 2)
+                    cv2.putText(img, f"CCTV Ingest Offline (ID: {camera_id})", (30, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
+                    cv2.putText(img, "Vision Ingest Service Not Active", (30, 150), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (150, 150, 150), 2)
+                    cv2.putText(img, "Run: python vision/camera.py", (30, 200), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (232, 185, 35), 1)
+                    cv2.putText(img, f"UTC Time: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')}", (30, 300), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                    
+                    _, jpeg = cv2.imencode('.jpg', img)
+                    frame_bytes = jpeg.tobytes()
+                    yield (b'--frame\r\n'
+                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+                except Exception:
+                    pass
+            
+            await asyncio.sleep(0.1)  # ~10 FPS limit
+
+    db = SessionLocal()
+    try:
+        camera = db.query(CameraStream).filter(CameraStream.id == camera_id).first()
+        if not camera:
+            raise HTTPException(status_code=404, detail="Camera not found")
+    finally:
+        db.close()
+
+    return StreamingResponse(
+        frame_generator(),
+        media_type="multipart/x-mixed-replace; boundary=frame",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate, private",
+            "Pragma": "no-cache",
+            "Expires": "0"
+        }
+    )

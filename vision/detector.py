@@ -2,36 +2,85 @@
 Face detection module using InsightFace SCRFD.
 
 Detects multiple faces in an image/frame and returns bounding boxes with confidence scores.
+Optimized for CPU inference via smaller detection size and optional frame downscaling.
 """
 
+import os
+from typing import Any, Dict, List, Optional, Tuple
+
+import cv2
 import numpy as np
 from insightface.app import FaceAnalysis
-from typing import List, Tuple, Dict, Any
+
+from config.URLs import (
+    DETECTION_FRAME_MAX_WIDTH,
+    DETECTION_SIZE,
+    INSIGHTFACE_MODEL,
+    ONNX_NUM_THREADS,
+    USE_GPU,
+)
 
 
 class FaceDetector:
     """Detects faces in images using InsightFace SCRFD model."""
 
-    def __init__(self, use_gpu: bool = False, det_size: Tuple[int, int] = (640, 640)):
+    def __init__(
+        self,
+        use_gpu: bool = USE_GPU,
+        det_size: Optional[Tuple[int, int]] = None,
+        model_name: str = INSIGHTFACE_MODEL,
+        max_frame_width: int = DETECTION_FRAME_MAX_WIDTH,
+    ):
         """
         Initialize the face detector.
 
         Args:
             use_gpu: Whether to use GPU for inference (ctx_id >= 0). Defaults to CPU (-1).
             det_size: Detection model input size (width, height).
+            model_name: InsightFace model pack (buffalo_l, buffalo_s, etc.).
+            max_frame_width: Downscale frames wider than this before inference.
         """
         self.use_gpu = use_gpu
-        self.det_size = det_size
-        
-        # Initialize InsightFace with SCRFD detector
-        self.app = FaceAnalysis(name="buffalo_l")
-        
-        # Prepare with GPU/CPU context
+        self.det_size = det_size or (DETECTION_SIZE, DETECTION_SIZE)
+        self.max_frame_width = max_frame_width
+        self._scale = 1.0
+
+        # Limit ONNX Runtime CPU threads for predictable performance
+        if not use_gpu:
+            os.environ.setdefault("OMP_NUM_THREADS", str(ONNX_NUM_THREADS))
+            os.environ.setdefault("MKL_NUM_THREADS", str(ONNX_NUM_THREADS))
+
+        self.app = FaceAnalysis(name=model_name)
         ctx_id = 0 if use_gpu else -1
-        self.app.prepare(
-            ctx_id=ctx_id,
-            det_size=det_size
+        self.app.prepare(ctx_id=ctx_id, det_size=self.det_size)
+
+    def _prepare_frame(self, frame: np.ndarray) -> np.ndarray:
+        """Downscale large frames to reduce CPU inference cost."""
+        height, width = frame.shape[:2]
+        if width <= self.max_frame_width:
+            self._scale = 1.0
+            return frame
+
+        self._scale = self.max_frame_width / width
+        new_height = int(height * self._scale)
+        return cv2.resize(
+            frame,
+            (self.max_frame_width, new_height),
+            interpolation=cv2.INTER_LINEAR,
         )
+
+    def _scale_bbox(self, bbox: List[float]) -> List[float]:
+        """Map bounding box coordinates back to the original frame size."""
+        if self._scale == 1.0:
+            return bbox
+        inv = 1.0 / self._scale
+        return [coord * inv for coord in bbox]
+
+    def _scale_keypoints(self, kps: Optional[List[List[float]]]) -> Optional[List[List[float]]]:
+        if kps is None or self._scale == 1.0:
+            return kps
+        inv = 1.0 / self._scale
+        return [[x * inv, y * inv] for x, y in kps]
 
     def detect(self, frame: np.ndarray) -> List[Dict[str, Any]]:
         """
@@ -41,28 +90,27 @@ class FaceDetector:
             frame: Input image/frame (numpy array, BGR format).
 
         Returns:
-            List of detected faces with:
-                - bbox: [x1, y1, x2, y2] bounding box coordinates
-                - confidence: Detection confidence score (0-1)
-                - kps: Keypoints (5-point landmark positions)
-                - embedding: Face embedding (512-D ArcFace vector)
+            List of detected faces with bbox, confidence, keypoints, and embedding.
         """
         if frame is None or frame.size == 0:
             return []
 
+        inference_frame = self._prepare_frame(frame)
+
         try:
-            faces = self.app.get(frame)
+            faces = self.app.get(inference_frame)
         except Exception as e:
             print(f"Error during face detection: {e}")
             return []
 
-        # Convert to standardized format
         detections = []
         for face in faces:
             detection = {
-                "bbox": face.bbox.tolist(),  # [x1, y1, x2, y2]
-                "confidence": float(face.det_score),  # Detection confidence
-                "kps": face.kps.tolist() if hasattr(face, "kps") else None,  # Keypoints
+                "bbox": self._scale_bbox(face.bbox.tolist()),
+                "confidence": float(face.det_score),
+                "kps": self._scale_keypoints(
+                    face.kps.tolist() if hasattr(face, "kps") else None
+                ),
                 "embedding": face.normed_embedding.astype(np.float32),
             }
             detections.append(detection)
@@ -70,45 +118,19 @@ class FaceDetector:
         return detections
 
     def filter_by_confidence(
-        self, 
-        detections: List[Dict[str, Any]], 
-        min_confidence: float = 0.5
+        self,
+        detections: List[Dict[str, Any]],
+        min_confidence: float = 0.5,
     ) -> List[Dict[str, Any]]:
-        """
-        Filter detections by confidence threshold.
-
-        Args:
-            detections: List of detections from detect()
-            min_confidence: Minimum confidence score to keep.
-
-        Returns:
-            Filtered detections.
-        """
+        """Filter detections by confidence threshold."""
         return [d for d in detections if d["confidence"] >= min_confidence]
 
     def get_bounding_boxes(self, detections: List[Dict[str, Any]]) -> List[List[int]]:
-        """
-        Extract bounding boxes from detections.
-
-        Args:
-            detections: List of detections from detect()
-
-        Returns:
-            List of [x1, y1, x2, y2] coordinates.
-        """
+        """Extract bounding boxes from detections."""
         return [d["bbox"] for d in detections]
 
     def get_embeddings(self, detections: List[Dict[str, Any]]) -> np.ndarray:
-        """
-        Extract embeddings from detections.
-
-        Args:
-            detections: List of detections from detect()
-
-        Returns:
-            Array of shape (num_faces, 512) with normalized embeddings.
-        """
+        """Extract embeddings from detections as (N, 512) array."""
         if not detections:
             return np.array([])
-        
         return np.array([d["embedding"] for d in detections])

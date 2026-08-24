@@ -193,3 +193,126 @@ async def get_person_detail(person_id: str):
         }
     finally:
         db.close()
+
+
+from pydantic import BaseModel
+
+class PersonUpdate(BaseModel):
+    name: str = None
+    person_type: str = None
+    department: str = None
+    is_active: bool = None
+
+@router.put("/update/{person_id}")
+async def update_person(person_id: str, data: PersonUpdate):
+    """Update detailed information about a person."""
+    db = SessionLocal()
+    try:
+        person = db.query(Person).filter(Person.person_id == person_id).first()
+        if not person:
+            raise HTTPException(status_code=404, detail="Person not found")
+        
+        if data.name is not None:
+            person.name = data.name
+        if data.person_type is not None:
+            person.person_type = data.person_type
+        if data.department is not None:
+            person.department = data.department
+        if data.is_active is not None:
+            person.is_active = data.is_active
+            
+        db.commit()
+        db.refresh(person)
+        recognition_service.embedding_cache.refresh()
+        
+        return {
+            "success": True,
+            "person_id": person.person_id,
+            "name": person.name,
+            "person_type": person.person_type,
+            "department": person.department,
+            "is_active": person.is_active
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to update person: {str(e)}")
+    finally:
+        db.close()
+
+@router.put("/toggle/{person_id}")
+async def toggle_person_status(person_id: str, active: bool):
+    """Toggle the active status of a person."""
+    db = SessionLocal()
+    try:
+        person = db.query(Person).filter(Person.person_id == person_id).first()
+        if not person:
+            raise HTTPException(status_code=404, detail="Person not found")
+        
+        person.is_active = active
+        db.commit()
+        
+        # Refresh the recognition cache so inactive people are not matched
+        recognition_service.embedding_cache.refresh()
+        
+        return {
+            "success": True,
+            "person_id": person.person_id,
+            "is_active": person.is_active
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to toggle status: {str(e)}")
+    finally:
+        db.close()
+
+@router.delete("/delete/{person_id}")
+async def delete_person(person_id: str):
+    """Delete a person, their database embeddings, and their photos on disk."""
+    db = SessionLocal()
+    try:
+        person = db.query(Person).filter(Person.person_id == person_id).first()
+        if not person:
+            raise HTTPException(status_code=404, detail="Person not found")
+        
+        # 1. Delete associated enrollment images on disk
+        for e in person.embeddings:
+            if e.image_path and os.path.exists(e.image_path):
+                try:
+                    os.remove(e.image_path)
+                except Exception as ex:
+                    print(f"Error removing image file {e.image_path}: {ex}")
+        
+        # Delete the folder if it's empty
+        person_folder = os.path.join(ENROLLMENT_PHOTO_PATH, person_id)
+        if os.path.exists(person_folder):
+            try:
+                # Remove folder if empty
+                if not os.listdir(person_folder):
+                    os.rmdir(person_folder)
+            except Exception as ex:
+                print(f"Error removing folder {person_folder}: {ex}")
+
+        # 2. Delete database records (cascaded manually if not configured in DB)
+        # Delete embeddings
+        db.query(FaceEmbedding).filter(FaceEmbedding.person_id == person.id).delete()
+        # Nullify/Delete attendance logs and observations (or let DB handle it, or delete them to maintain foreign key integrity)
+        # Note: Person is referenced in observations and attendances. Let's nullify them.
+        db.query(Observation).filter(Observation.person_id == person.id).update({Observation.person_id: None})
+        db.query(Attendance).filter(Attendance.person_id == person.id).update({Attendance.person_id: None})
+        
+        # Delete person
+        db.delete(person)
+        db.commit()
+        
+        # Refresh the embedding cache
+        recognition_service.embedding_cache.refresh()
+        
+        return {
+            "success": True,
+            "message": f"Person '{person_id}' successfully deleted"
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete person: {str(e)}")
+    finally:
+        db.close()

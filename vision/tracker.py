@@ -26,6 +26,7 @@ class TrackedFace:
     recognition_id: Optional[str] = None  # person_id if recognized
     recognition_name: Optional[str] = None
     recognition_confidence: float = 0.0
+    needs_recognition: bool = True
 
 
 class FaceTracker:
@@ -35,7 +36,7 @@ class FaceTracker:
         self,
         max_age: int = 30,  # Frames
         min_hits: int = 3,  # Minimum frames to confirm track
-        max_distance: float = 50.0,  # Max distance to associate tracks
+        max_distance: float = 0.7,  # Max cost to associate tracks (0-1 scale)
     ):
         """
         Initialize the face tracker.
@@ -148,9 +149,11 @@ class FaceTracker:
             True if successful.
         """
         if track_id in self.tracks:
-            self.tracks[track_id].recognition_id = person_id
-            self.tracks[track_id].recognition_name = name
-            self.tracks[track_id].recognition_confidence = confidence
+            track = self.tracks[track_id]
+            track.recognition_id = person_id
+            track.recognition_name = name
+            track.recognition_confidence = confidence
+            track.needs_recognition = False
             return True
         return False
     
