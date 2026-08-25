@@ -13,8 +13,8 @@ router = APIRouter(
 
 # In a production setting, this secret and passwords should be stored securely in env vars
 SECRET_KEY = os.getenv("SECRET_KEY", "hira-science-college-attendance-key-2026").encode()
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME", "admin")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
+ADMIN_USERNAME = os.getenv("ADMIN_USERNAME")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
 
 class LoginRequest(BaseModel):
     username: str

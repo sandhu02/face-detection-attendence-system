@@ -58,6 +58,23 @@ class Person(Base):
         nullable=False
     )
     
+    # Student specific fields
+    admission_number = Column(String(50), nullable=True)
+    gender = Column(String(20), nullable=True)
+    grade = Column(String(50), nullable=True)
+    class_name = Column(String(50), nullable=True)
+    section = Column(String(50), nullable=True)
+    academic_session = Column(String(50), nullable=True)
+    status = Column(String(50), nullable=True)
+    assigned_entrance_policy = Column(String(100), nullable=True)
+
+    # Employee specific fields
+    employee_id = Column(String(50), nullable=True)
+    designation = Column(String(100), nullable=True)
+    shift = Column(String(50), nullable=True)
+    grace_period = Column(Integer, nullable=True)
+    joining_date = Column(DateTime, nullable=True)
+    
     # Relationships
     embeddings = relationship("FaceEmbedding", back_populates="person")
     observations = relationship("Observation", back_populates="person")

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import nsse_logo from "./assets/NSSE_logo.jpg";
 import {
   LayoutDashboard,
   Users,
@@ -29,6 +30,19 @@ interface Person {
   is_active: boolean
   enrollment_date: string
   num_embeddings: number
+  admission_number?: string | null
+  gender?: string | null
+  grade?: string | null
+  class_name?: string | null
+  section?: string | null
+  academic_session?: string | null
+  status?: string | null
+  assigned_entrance_policy?: string | null
+  employee_id?: string | null
+  designation?: string | null
+  shift?: string | null
+  grace_period?: number | null
+  joining_date?: string | null
 }
 
 interface EmbeddingInfo {
@@ -67,6 +81,7 @@ interface UnknownObservation {
 interface CameraConfig {
   id: number
   camera_name: string
+  rtsp_url: string
   location: string
   is_active: boolean
   created_at: string
@@ -170,13 +185,16 @@ export default function App() {
         <div className="login-card">
           <div className="login-left">
             <div className="login-left-content">
-              <h1>Hira Science College</h1>
+              <div className="login-logo">
+                <img src={nsse_logo} alt="NSSE Logo" />
+              </div>
+              <h1>NSSE</h1>
               <p>Haroonabad Campus</p>
               <div style={{ marginTop: '24px', fontSize: '13.5px', color: '#C9D2E0' }}>
                 Face Recognition Attendance System Portal
               </div>
             </div>
-            <div className="login-watermark">DIGNIFIED EDUCATION</div>
+            <div className="login-watermark">Knowledge, Discipline, Excellence</div>
           </div>
           <div className="login-right">
             <h2>Welcome Administrator</h2>
@@ -226,9 +244,15 @@ export default function App() {
     <div className="app-container">
       {/* Sidebar Navigation */}
       <aside className="sidebar">
-        <div className="sidebar-logo">
-          <h2>Hira Science College</h2>
-          <span>Attendance Panel</span>
+        <div className="sidebar-header">
+          <div className="sidebar-logo">
+            <img src={nsse_logo} alt="NSSE Logo" />
+          </div>
+
+          <div className="sidebar-title">
+            <h2>NSSE Haroonabad</h2>
+            <span>Attendance Panel</span>
+          </div>
         </div>
 
         <nav className="sidebar-menu">
@@ -565,8 +589,6 @@ function PeopleView({ headers }: { headers: any }) {
   const [showAddModal, setShowAddModal] = useState(false)
   const [showDetailModal, setShowDetailModal] = useState(false)
   const [personDetail, setPersonDetail] = useState<PersonDetail | null>(null)
-  
-  // Add Form Inputs
   const [formId, setFormId] = useState('')
   const [formName, setFormName] = useState('')
   const [formType, setFormType] = useState('student')
@@ -575,6 +597,42 @@ function PeopleView({ headers }: { headers: any }) {
   const [formError, setFormError] = useState('')
   const [formSuccess, setFormSuccess] = useState('')
   const [submitLoading, setSubmitLoading] = useState(false)
+
+  // Student specific form inputs
+  const [formAdmissionNum, setFormAdmissionNum] = useState('')
+  const [formGender, setFormGender] = useState('')
+  const [formGrade, setFormGrade] = useState('')
+  const [formClass, setFormClass] = useState('')
+  const [formSection, setFormSection] = useState('')
+  const [formAcademicSession, setFormAcademicSession] = useState('')
+  const [formStatus, setFormStatus] = useState('active')
+  const [formAssignedEntrancePolicy, setFormAssignedEntrancePolicy] = useState('')
+
+  // Employee specific form inputs
+  const [formEmployeeId, setFormEmployeeId] = useState('')
+  const [formDesignation, setFormDesignation] = useState('')
+  const [formShift, setFormShift] = useState('')
+  const [formGracePeriod, setFormGracePeriod] = useState('')
+  const [formJoiningDate, setFormJoiningDate] = useState('')
+
+  // Edit State variables
+  const [isEditing, setIsEditing] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editDept, setEditDept] = useState('')
+  const [editAdmissionNum, setEditAdmissionNum] = useState('')
+  const [editGender, setEditGender] = useState('')
+  const [editGrade, setEditGrade] = useState('')
+  const [editClass, setEditClass] = useState('')
+  const [editSection, setEditSection] = useState('')
+  const [editAcademicSession, setEditAcademicSession] = useState('')
+  const [editStatus, setEditStatus] = useState('')
+  const [editAssignedEntrancePolicy, setEditAssignedEntrancePolicy] = useState('')
+  const [editEmployeeId, setEditEmployeeId] = useState('')
+  const [editDesignation, setEditDesignation] = useState('')
+  const [editShift, setEditShift] = useState('')
+  const [editGracePeriod, setEditGracePeriod] = useState('')
+  const [editJoiningDate, setEditJoiningDate] = useState('')
+  const [editError, setEditError] = useState('')
 
   const fetchPeople = async () => {
     try {
@@ -597,12 +655,30 @@ function PeopleView({ headers }: { headers: any }) {
   // Show detailed modal
   const handleViewDetail = async (personId: string) => {
     setPersonDetail(null)
+    setIsEditing(false)
+    setEditError('')
     setShowDetailModal(true)
     try {
       const res = await fetch(`/people/detail/${personId}`, { headers })
       if (res.ok) {
         const data = await res.json()
         setPersonDetail(data)
+        // Initialize editing states
+        setEditName(data.name || '')
+        setEditDept(data.department || '')
+        setEditAdmissionNum(data.admission_number || '')
+        setEditGender(data.gender || '')
+        setEditGrade(data.grade || '')
+        setEditClass(data.class_name || '')
+        setEditSection(data.section || '')
+        setEditAcademicSession(data.academic_session || '')
+        setEditStatus(data.status || 'active')
+        setEditAssignedEntrancePolicy(data.assigned_entrance_policy || '')
+        setEditEmployeeId(data.employee_id || '')
+        setEditDesignation(data.designation || '')
+        setEditShift(data.shift || '')
+        setEditGracePeriod(data.grace_period != null ? String(data.grace_period) : '')
+        setEditJoiningDate(data.joining_date ? data.joining_date.split('T')[0] : '')
       }
     } catch (err) {
       console.error('Error loading person detail', err)
@@ -660,14 +736,32 @@ function PeopleView({ headers }: { headers: any }) {
     formData.append('person_id', formId)
     formData.append('name', formName)
     formData.append('person_type', formType)
-    if (formDept) formData.append('department', formDept)
+    
+    if (formType === 'student') {
+      formData.append('admission_number', formAdmissionNum || formId)
+      formData.append('gender', formGender)
+      formData.append('grade', formGrade)
+      formData.append('class_name', formClass)
+      formData.append('section', formSection)
+      formData.append('academic_session', formAcademicSession)
+      formData.append('status', formStatus)
+      formData.append('assigned_entrance_policy', formAssignedEntrancePolicy)
+    } else {
+      formData.append('employee_id', formEmployeeId || formId)
+      formData.append('department', formDept)
+      formData.append('designation', formDesignation)
+      formData.append('shift', formShift)
+      if (formGracePeriod) formData.append('grace_period', formGracePeriod)
+      if (formJoiningDate) formData.append('joining_date', formJoiningDate)
+    }
+    
     formData.append('image', formFile)
 
     try {
       const res = await fetch('/people/enroll', {
         method: 'POST',
         headers: {
-          'Authorization': headers['Authorization'] // Leave out Content-Type for multipart boundaries
+          'Authorization': headers['Authorization']
         },
         body: formData
       })
@@ -680,12 +774,79 @@ function PeopleView({ headers }: { headers: any }) {
       setFormName('')
       setFormDept('')
       setFormFile(null)
+      
+      // Reset student fields
+      setFormAdmissionNum('')
+      setFormGender('')
+      setFormGrade('')
+      setFormClass('')
+      setFormSection('')
+      setFormAcademicSession('')
+      setFormStatus('active')
+      setFormAssignedEntrancePolicy('')
+      
+      // Reset employee fields
+      setFormEmployeeId('')
+      setFormDesignation('')
+      setFormShift('')
+      setFormGracePeriod('')
+      setFormJoiningDate('')
+
       // Refresh list
       fetchPeople()
     } catch (err: any) {
       setFormError(err.message || 'Face detection or image quality check failed. Ensure the face is frontal and clear.')
     } finally {
       setSubmitLoading(false)
+    }
+  }
+
+  // Handle Edit Submit
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!personDetail) return
+    setEditError('')
+    try {
+      const body = {
+        name: editName,
+        person_type: personDetail.person_type,
+        department: personDetail.person_type !== 'student' ? editDept : null,
+        // Student fields
+        admission_number: editAdmissionNum || null,
+        gender: editGender || null,
+        grade: editGrade || null,
+        class_name: editClass || null,
+        section: editSection || null,
+        academic_session: editAcademicSession || null,
+        status: editStatus || null,
+        assigned_entrance_policy: editAssignedEntrancePolicy || null,
+        // Employee fields
+        employee_id: editEmployeeId || null,
+        designation: editDesignation || null,
+        shift: editShift || null,
+        grace_period: editGracePeriod ? parseInt(editGracePeriod) : null,
+        joining_date: editJoiningDate || null,
+      }
+
+      const res = await fetch(`/people/update/${personDetail.person_id}`, {
+        method: 'PUT',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+      })
+
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.detail || 'Failed to update person details')
+      }
+
+      setPersonDetail((prev: PersonDetail | null) => prev ? { ...prev, ...data } : null)
+      fetchPeople()
+      setIsEditing(false)
+    } catch (err: any) {
+      setEditError(err.message || 'Error updating details')
     }
   }
 
@@ -759,7 +920,7 @@ function PeopleView({ headers }: { headers: any }) {
                   <td>
                     <span className="mono" style={{ fontWeight: 600 }}>{p.person_id}</span>
                   </td>
-                  <td>{p.department || 'Matric/FSc'}</td>
+                  <td>{p.department || (p.person_type === 'student' ? 'Academic Department' : 'Administration')}</td>
                   <td>
                     <span className="badge badge-neutral" style={{ textTransform: 'capitalize' }}>
                       {p.person_type}
@@ -805,7 +966,7 @@ function PeopleView({ headers }: { headers: any }) {
       {/* MODAL 1: ADD / ENROLL PERSON */}
       {showAddModal && (
         <div className="modal-overlay">
-          <div className="modal-box">
+          <div className="modal-box" style={{ maxWidth: '640px' }}>
             <div className="modal-header">
               <h2>Enroll Student/Staff Member</h2>
               <button className="btn-close" onClick={() => { setShowAddModal(false); setFormError(''); setFormSuccess(''); }}>
@@ -814,62 +975,196 @@ function PeopleView({ headers }: { headers: any }) {
             </div>
 
             <form onSubmit={handleEnrollSubmit}>
-              <div className="form-group">
-                <label>Roll Number / ID *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. STU102"
-                  value={formId}
-                  onChange={e => setFormId(e.target.value)}
-                  required
-                />
-              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+                <div className="form-group">
+                  <label>Roll Number / Unique ID *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. STU102"
+                    value={formId}
+                    onChange={e => setFormId(e.target.value)}
+                    required
+                  />
+                </div>
 
-              <div className="form-group">
-                <label>Full Name *</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. Muhammad Ali"
-                  value={formName}
-                  onChange={e => setFormName(e.target.value)}
-                  required
-                />
-              </div>
+                <div className="form-group">
+                  <label>Full Name *</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    placeholder="e.g. Muhammad Ali"
+                    value={formName}
+                    onChange={e => setFormName(e.target.value)}
+                    required
+                  />
+                </div>
 
-              <div className="form-group">
-                <label>Category *</label>
-                <select className="form-control" value={formType} onChange={e => setFormType(e.target.value)}>
-                  <option value="student">Student</option>
-                  <option value="teacher">Teacher</option>
-                  <option value="staff">Staff</option>
-                </select>
-              </div>
+                <div className="form-group">
+                  <label>Category *</label>
+                  <select className="form-control" value={formType} onChange={e => setFormType(e.target.value)}>
+                    <option value="student">Student</option>
+                    <option value="teacher">Teacher</option>
+                    <option value="staff">Staff</option>
+                  </select>
+                </div>
 
-              <div className="form-group">
-                <label>Department / Class</label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="e.g. Pre-Engineering / Pre-Medical / ICS"
-                  value={formDept}
-                  onChange={e => setFormDept(e.target.value)}
-                />
-              </div>
+                {formType === 'student' ? (
+                  <>
+                    <div className="form-group">
+                      <label>Admission Number</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. ADM2026-004"
+                        value={formAdmissionNum}
+                        onChange={e => setFormAdmissionNum(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Gender</label>
+                      <select className="form-control" value={formGender} onChange={e => setFormGender(e.target.value)}>
+                        <option value="">Select Gender</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label>Grade</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Grade 11"
+                        value={formGrade}
+                        onChange={e => setFormGrade(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Class</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. ICS-A"
+                        value={formClass}
+                        onChange={e => setFormClass(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Section</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Blue"
+                        value={formSection}
+                        onChange={e => setFormSection(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Academic Session</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. 2026-27"
+                        value={formAcademicSession}
+                        onChange={e => setFormAcademicSession(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Status</label>
+                      <select className="form-control" value={formStatus} onChange={e => setFormStatus(e.target.value)}>
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="on_leave">On Leave</option>
+                      </select>
+                    </div>
+                    <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                      <label>Assigned Entrance Policy</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. MainGateAccessOnly"
+                        value={formAssignedEntrancePolicy}
+                        onChange={e => setFormAssignedEntrancePolicy(e.target.value)}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="form-group">
+                      <label>Employee ID</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. EMP302"
+                        value={formEmployeeId}
+                        onChange={e => setFormEmployeeId(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Department</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Computer Science"
+                        value={formDept}
+                        onChange={e => setFormDept(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Designation</label>
+                      <input
+                        type="text"
+                        className="form-control"
+                        placeholder="e.g. Assistant Professor"
+                        value={formDesignation}
+                        onChange={e => setFormDesignation(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Shift</label>
+                      <select className="form-control" value={formShift} onChange={e => setFormShift(e.target.value)}>
+                        <option value="">Select Shift</option>
+                        <option value="Morning">Morning</option>
+                        <option value="Evening">Evening</option>
+                        <option value="Night">Night</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label>Grace Period (minutes)</label>
+                      <input
+                        type="number"
+                        className="form-control"
+                        placeholder="e.g. 15"
+                        value={formGracePeriod}
+                        onChange={e => setFormGracePeriod(e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>Joining Date</label>
+                      <input
+                        type="date"
+                        className="form-control"
+                        value={formJoiningDate}
+                        onChange={e => setFormJoiningDate(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
 
-              <div className="form-group">
-                <label>Frontal Face Portrait *</label>
-                <input
-                  type="file"
-                  className="form-control"
-                  accept="image/jpeg,image/png"
-                  onChange={e => setFormFile(e.target.files?.[0] || null)}
-                  required
-                />
-                <span style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                  Upload a high-quality, front-facing portrait. Must contain a single face.
-                </span>
+                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                  <label>Frontal Face Portrait *</label>
+                  <input
+                    type="file"
+                    className="form-control"
+                    accept="image/jpeg,image/png"
+                    onChange={e => setFormFile(e.target.files?.[0] || null)}
+                    required
+                  />
+                  <span style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
+                    Upload a high-quality, front-facing portrait. Must contain a single face.
+                  </span>
+                </div>
               </div>
 
               {formError && (
@@ -905,9 +1200,9 @@ function PeopleView({ headers }: { headers: any }) {
       {/* MODAL 2: PERSON DETAILS & EMBEDDINGS */}
       {showDetailModal && (
         <div className="modal-overlay">
-          <div className="modal-box" style={{ maxWidth: '580px' }}>
+          <div className="modal-box" style={{ maxWidth: '640px' }}>
             <div className="modal-header">
-              <h2>Student Enrollment File</h2>
+              <h2>Student/Employee Dossier</h2>
               <button className="btn-close" onClick={() => setShowDetailModal(false)}>
                 <X size={20} />
               </button>
@@ -915,71 +1210,297 @@ function PeopleView({ headers }: { headers: any }) {
 
             {personDetail ? (
               <div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '20px' }}>
-                  <div>
-                    <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Name</label>
-                    <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--ink-900)' }}>{personDetail.name}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Roll No / ID</label>
-                    <div className="mono" style={{ fontSize: '15px', fontWeight: 600 }}>{personDetail.person_id}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Category</label>
-                    <div style={{ textTransform: 'capitalize', fontWeight: 600 }}>{personDetail.person_type}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Department</label>
-                    <div>{personDetail.department || 'N/A'}</div>
-                  </div>
-                </div>
-
-                <div style={{ borderTop: '1px solid var(--line)', paddingTop: '16px', marginBottom: '20px' }}>
-                  <h3 style={{ fontSize: '13px', marginBottom: '10px' }}>Enrolled Biometric Photos</h3>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
-                    {personDetail.embeddings.map((emb) => (
-                      <div key={emb.id} style={{ border: '1px solid var(--line)', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'var(--surface-alt)' }}>
-                        <div style={{ width: '100%', aspectRatio: '1', overflow: 'hidden' }}>
-                          <img
-                            // Serve the absolute path from backend. The static file directory is mapped.
-                            // e.g. emb.image_path could be C:\MyFiles\...\storage\enrollment\STU001\file.jpg
-                            // Our backend mounted /storage/ to storage/
-                            // Let's resolve the path. In python backend: /storage/enrollment/STU001/...
-                            // The database stores path, let's extract relative /storage/enrollment/...
-                            src={`/storage/enrollment/${personDetail.person_id}/${emb.image_path.split(pathSeparator()).pop()}`}
-                            alt="Enrollment face"
-                            style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                            onError={(e) => {
-                              // If absolute path fails, fallback to endpoint if we just proxy
-                              const parts = emb.image_path.replace(/\\/g, '/').split('/storage/');
-                              if (parts.length > 1) {
-                                e.currentTarget.src = `/storage/${parts[1]}`;
-                              }
-                            }}
-                          />
-                        </div>
-                        <div style={{ padding: '4px', fontSize: '10px', textAlign: 'center', color: 'var(--ink-muted)', fontWeight: 600 }}>
-                          Quality: {emb.quality_score.toFixed(2)}
-                        </div>
+                {isEditing ? (
+                  <form onSubmit={handleEditSubmit}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '20px' }}>
+                      <div className="form-group">
+                        <label>Full Name *</label>
+                        <input
+                          type="text"
+                          className="form-control"
+                          value={editName}
+                          onChange={e => setEditName(e.target.value)}
+                          required
+                        />
                       </div>
-                    ))}
+                      
+                      {personDetail.person_type === 'student' ? (
+                        <>
+                          <div className="form-group">
+                            <label>Admission Number</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editAdmissionNum}
+                              onChange={e => setEditAdmissionNum(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Gender</label>
+                            <select className="form-control" value={editGender} onChange={e => setEditGender(e.target.value)}>
+                              <option value="">Select Gender</option>
+                              <option value="Male">Male</option>
+                              <option value="Female">Female</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </div>
+                          <div className="form-group">
+                            <label>Grade</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editGrade}
+                              onChange={e => setEditGrade(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Class</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editClass}
+                              onChange={e => setEditClass(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Section</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editSection}
+                              onChange={e => setEditSection(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Academic Session</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editAcademicSession}
+                              onChange={e => setEditAcademicSession(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Status</label>
+                            <select className="form-control" value={editStatus} onChange={e => setEditStatus(e.target.value)}>
+                              <option value="active">Active</option>
+                              <option value="inactive">Inactive</option>
+                              <option value="on_leave">On Leave</option>
+                            </select>
+                          </div>
+                          <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                            <label>Assigned Entrance Policy</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editAssignedEntrancePolicy}
+                              onChange={e => setEditAssignedEntrancePolicy(e.target.value)}
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="form-group">
+                            <label>Employee ID</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editEmployeeId}
+                              onChange={e => setEditEmployeeId(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Department</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editDept}
+                              onChange={e => setEditDept(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Designation</label>
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={editDesignation}
+                              onChange={e => setEditDesignation(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Shift</label>
+                            <select className="form-control" value={editShift} onChange={e => setEditShift(e.target.value)}>
+                              <option value="">Select Shift</option>
+                              <option value="Morning">Morning</option>
+                              <option value="Evening">Evening</option>
+                              <option value="Night">Night</option>
+                            </select>
+                          </div>
+                          <div className="form-group">
+                            <label>Grace Period (minutes)</label>
+                            <input
+                              type="number"
+                              className="form-control"
+                              value={editGracePeriod}
+                              onChange={e => setEditGracePeriod(e.target.value)}
+                            />
+                          </div>
+                          <div className="form-group">
+                            <label>Joining Date</label>
+                            <input
+                              type="date"
+                              className="form-control"
+                              value={editJoiningDate}
+                              onChange={e => setEditJoiningDate(e.target.value)}
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
 
-                    {personDetail.embeddings.length === 0 && (
-                      <div style={{ gridColumn: '1 / -1', padding: '16px', textAlign: 'center', color: 'var(--ink-muted)' }}>
-                        No indexed photos found for this person.
+                    {editError && (
+                      <div style={{ color: 'var(--bad)', margin: '12px 0', fontSize: '12px', fontWeight: 600 }}>
+                        ✗ {editError}
                       </div>
                     )}
-                  </div>
-                </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--line)', paddingTop: '16px' }}>
-                  <button className="btn btn-danger btn-sm" onClick={() => handleDeletePerson(personDetail.person_id)}>
-                    <Trash2 size={12} /> Delete enrollment files
-                  </button>
-                  <button className="btn btn-ghost btn-sm" onClick={() => setShowDetailModal(false)}>
-                    Close
-                  </button>
-                </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', borderTop: '1px solid var(--line)', paddingTop: '16px' }}>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setIsEditing(false)}>
+                        Cancel
+                      </button>
+                      <button type="submit" className="btn btn-crimson btn-sm">
+                        Save Changes
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '20px' }}>
+                      <div>
+                        <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Name</label>
+                        <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--ink-900)' }}>{personDetail.name}</div>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Roll No / ID</label>
+                        <div className="mono" style={{ fontSize: '15px', fontWeight: 600 }}>{personDetail.person_id}</div>
+                      </div>
+                      <div>
+                        <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Category</label>
+                        <div style={{ textTransform: 'capitalize', fontWeight: 600 }}>{personDetail.person_type}</div>
+                      </div>
+
+                      {personDetail.person_type === 'student' ? (
+                        <>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Admission Number</label>
+                            <div>{personDetail.admission_number || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Gender</label>
+                            <div>{personDetail.gender || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Grade</label>
+                            <div>{personDetail.grade || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Class</label>
+                            <div>{personDetail.class_name || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Section</label>
+                            <div>{personDetail.section || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Academic Session</label>
+                            <div>{personDetail.academic_session || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Status</label>
+                            <div style={{ textTransform: 'capitalize' }}>{personDetail.status || 'Active'}</div>
+                          </div>
+                          <div style={{ gridColumn: '1 / -1' }}>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Assigned Entrance Policy</label>
+                            <div>{personDetail.assigned_entrance_policy || 'N/A'}</div>
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Employee ID</label>
+                            <div>{personDetail.employee_id || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Department</label>
+                            <div>{personDetail.department || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Designation</label>
+                            <div>{personDetail.designation || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Shift</label>
+                            <div>{personDetail.shift || 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Grace Period</label>
+                            <div>{personDetail.grace_period != null ? `${personDetail.grace_period} mins` : 'N/A'}</div>
+                          </div>
+                          <div>
+                            <label style={{ fontSize: '11px', color: 'var(--ink-muted)', textTransform: 'uppercase', fontWeight: 700 }}>Joining Date</label>
+                            <div>{personDetail.joining_date ? new Date(personDetail.joining_date).toLocaleDateString() : 'N/A'}</div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div style={{ borderTop: '1px solid var(--line)', paddingTop: '16px', marginBottom: '20px' }}>
+                      <h3 style={{ fontSize: '13px', marginBottom: '10px' }}>Enrolled Biometric Photos</h3>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+                        {personDetail.embeddings.map((emb) => (
+                          <div key={emb.id} style={{ border: '1px solid var(--line)', borderRadius: '8px', overflow: 'hidden', backgroundColor: 'var(--surface-alt)' }}>
+                            <div style={{ width: '100%', aspectRatio: '1', overflow: 'hidden' }}>
+                              <img
+                                src={`/storage/enrollment/${personDetail.person_id}/${emb.image_path.split(pathSeparator()).pop()}`}
+                                alt="Enrollment face"
+                                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                                onError={(e) => {
+                                  const parts = emb.image_path.replace(/\\/g, '/').split('/storage/');
+                                  if (parts.length > 1) {
+                                    e.currentTarget.src = `/storage/${parts[1]}`;
+                                  }
+                                }}
+                              />
+                            </div>
+                            <div style={{ padding: '4px', fontSize: '10px', textAlign: 'center', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                              Quality: {emb.quality_score.toFixed(2)}
+                            </div>
+                          </div>
+                        ))}
+
+                        {personDetail.embeddings.length === 0 && (
+                          <div style={{ gridColumn: '1 / -1', padding: '16px', textAlign: 'center', color: 'var(--ink-muted)' }}>
+                            No indexed photos found for this person.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--line)', paddingTop: '16px' }}>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDeletePerson(personDetail.person_id)}>
+                          <Trash2 size={12} /> Delete enrollment files
+                        </button>
+                        <button className="btn btn-outline btn-sm" onClick={() => setIsEditing(true)}>
+                          Edit Details
+                        </button>
+                      </div>
+                      <button className="btn btn-ghost btn-sm" onClick={() => setShowDetailModal(false)}>
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <div style={{ padding: '24px', textAlign: 'center' }}>Loading dossier details...</div>
@@ -1228,6 +1749,28 @@ function UnknownReviewView({ headers }: { headers: any }) {
     setResolveError('')
   }
 
+  const handleDiscardClick = async (obsId: number) => {
+    if (!window.confirm('Are you sure you want to discard this face observation?')) {
+      return
+    }
+
+    try {
+      const res = await fetch(`/attendance/discard/${obsId}`, {
+        method: 'DELETE',
+        headers
+      })
+      
+      if (res.ok) {
+        setObservations(prev => prev.filter(o => o.id !== obsId))
+      } else {
+        const data = await res.json()
+        alert(data.detail || 'Failed to discard face observation')
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to discard face observation')
+    }
+  }
+
   const handleResolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!resolveObs || !targetPersonId) return
@@ -1303,9 +1846,14 @@ function UnknownReviewView({ headers }: { headers: any }) {
                 </div>
               </div>
 
-              <button className="btn btn-sm btn-gold btn-full" onClick={() => handleResolveClick(obs)}>
-                Resolve Identity
-              </button>
+              <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                <button className="btn btn-sm btn-gold" style={{ flex: 1, justifyContent: 'center' }} onClick={() => handleResolveClick(obs)}>
+                  Resolve
+                </button>
+                <button className="btn btn-sm btn-danger" style={{ flex: 1, justifyContent: 'center' }} onClick={() => handleDiscardClick(obs.id)}>
+                  Discard
+                </button>
+              </div>
             </div>
           </div>
         ))}
@@ -1417,12 +1965,23 @@ function UnknownReviewView({ headers }: { headers: any }) {
 function CamerasView({ headers }: { headers: any }) {
   const [cameras, setCameras] = useState<CameraConfig[]>([])
   const [loading, setLoading] = useState(true)
+  
+  // Add Modal States
   const [showAddModal, setShowAddModal] = useState(false)
   const [formName, setFormName] = useState('')
   const [formUrl, setFormUrl] = useState('')
   const [formLoc, setFormLoc] = useState('')
   const [formError, setFormError] = useState('')
   const [formSuccess, setFormSuccess] = useState('')
+
+  // Edit Modal States
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [editingCamera, setEditingCamera] = useState<CameraConfig | null>(null)
+  const [editFormName, setEditFormName] = useState('')
+  const [editFormUrl, setEditFormUrl] = useState('')
+  const [editFormLoc, setEditFormLoc] = useState('')
+  const [editFormError, setEditFormError] = useState('')
+  const [editFormSuccess, setEditFormSuccess] = useState('')
 
   const fetchCameras = async () => {
     try {
@@ -1486,6 +2045,67 @@ function CamerasView({ headers }: { headers: any }) {
     }
   }
 
+  const handleEditClick = (c: CameraConfig) => {
+    setEditingCamera(c)
+    setEditFormName(c.camera_name)
+    setEditFormUrl(c.rtsp_url || '')
+    setEditFormLoc(c.location)
+    setEditFormError('')
+    setEditFormSuccess('')
+    setShowEditModal(true)
+  }
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingCamera) return
+    setEditFormError('')
+    setEditFormSuccess('')
+    try {
+      const res = await fetch(`/cameras/update/${editingCamera.id}`, {
+        method: 'PUT',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          camera_name: editFormName,
+          rtsp_url: editFormUrl,
+          location: editFormLoc
+        })
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        throw new Error(data.detail || 'Failed to update camera')
+      }
+      setEditFormSuccess('Camera updated successfully!')
+      fetchCameras()
+      setTimeout(() => setShowEditModal(false), 800)
+    } catch (err: any) {
+      setEditFormError(err.message || 'Error updating camera')
+    }
+  }
+
+  const handleDeleteCamera = async (id: number, name: string) => {
+    if (!window.confirm(`Are you absolutely sure you want to delete camera stream '${name}'? This will also remove all associated historical face observations and attendance records recorded from this camera.`)) {
+      return
+    }
+    try {
+      const res = await fetch(`/cameras/delete/${id}`, {
+        method: 'DELETE',
+        headers
+      })
+      if (res.ok) {
+        setCameras(prev => prev.filter(c => c.id !== id))
+      } else {
+        const data = await res.json()
+        alert(data.detail || 'Failed to delete camera')
+      }
+    } catch (err) {
+      console.error(err)
+      alert('Error deleting camera')
+    }
+  }
+
   return (
     <div>
       <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1508,6 +2128,7 @@ function CamerasView({ headers }: { headers: any }) {
                 <th>Physical Location</th>
                 <th>Status</th>
                 <th>AI Processing Ingest</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -1529,12 +2150,22 @@ function CamerasView({ headers }: { headers: any }) {
                       {c.is_active ? 'Disable Stream' : 'Enable Stream'}
                     </button>
                   </td>
+                  <td>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button className="btn btn-sm btn-outline" onClick={() => handleEditClick(c)}>
+                        Edit
+                      </button>
+                      <button className="btn btn-sm btn-danger" onClick={() => handleDeleteCamera(c.id, c.camera_name)}>
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </td>
                 </tr>
               ))}
 
               {cameras.length === 0 && (
                 <tr>
-                  <td colSpan={5} style={{ textAlign: 'center', padding: '32px', color: 'var(--ink-muted)' }}>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: '32px', color: 'var(--ink-muted)' }}>
                     {loading ? 'Scanning networks...' : 'No cameras registered.'}
                   </td>
                 </tr>
@@ -1610,6 +2241,79 @@ function CamerasView({ headers }: { headers: any }) {
                 </button>
                 <button type="submit" className="btn btn-crimson">
                   Register Camera
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* EDIT CAMERA MODAL */}
+      {showEditModal && (
+        <div className="modal-overlay">
+          <div className="modal-box">
+            <div className="modal-header">
+              <h2>Edit Network CCTV Stream</h2>
+              <button className="btn-close" onClick={() => { setShowEditModal(false); setEditFormError(''); setEditFormSuccess(''); }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleEditSubmit}>
+              <div className="form-group">
+                <label>Identifier Name *</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g. main_entrance_east"
+                  value={editFormName}
+                  onChange={e => setEditFormName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Stream URL (RTSP / USB Port) *</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="rtsp://admin:pass@192.168.10.50:554/live or 0"
+                  value={editFormUrl}
+                  onChange={e => setEditFormUrl(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="form-group">
+                <label>Physical Location *</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="e.g. Main Gate East Face"
+                  value={editFormLoc}
+                  onChange={e => setEditFormLoc(e.target.value)}
+                  required
+                />
+              </div>
+
+              {editFormError && (
+                <div style={{ color: 'var(--bad)', fontSize: '12px', margin: '12px 0', fontWeight: 600 }}>
+                  ✗ {editFormError}
+                </div>
+              )}
+
+              {editFormSuccess && (
+                <div style={{ color: 'var(--good)', fontSize: '12px', margin: '12px 0', fontWeight: 600 }}>
+                  ✓ {editFormSuccess}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '20px' }}>
+                <button type="button" className="btn btn-ghost" onClick={() => { setShowEditModal(false); setEditFormError(''); setEditFormSuccess(''); }}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-crimson">
+                  Save Changes
                 </button>
               </div>
             </form>

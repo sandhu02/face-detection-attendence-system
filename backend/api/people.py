@@ -1,11 +1,14 @@
 import cv2
 import numpy as np
+import os
+from datetime import datetime
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from sqlalchemy.orm import Session
 from backend.database.session import SessionLocal
-from backend.database.models import Person, FaceEmbedding
+from backend.database.models import Person, FaceEmbedding, Observation, Attendance
 from backend.services.recognition import RecognitionService
+from config.URLs import ENROLLMENT_PHOTO_PATH
 
 
 router = APIRouter(
@@ -23,19 +26,24 @@ async def enroll_person(
     person_type: str = Form("student"),
     department: str = Form(None),
     image: UploadFile = File(...),
+    # Student fields
+    admission_number: str = Form(None),
+    gender: str = Form(None),
+    grade: str = Form(None),
+    class_name: str = Form(None),
+    section: str = Form(None),
+    academic_session: str = Form(None),
+    status: str = Form(None),
+    assigned_entrance_policy: str = Form(None),
+    # Employee fields
+    employee_id: str = Form(None),
+    designation: str = Form(None),
+    shift: str = Form(None),
+    grace_period: int = Form(None),
+    joining_date: str = Form(None),
 ):
     """
     Enroll a new person with a face image.
-    
-    Args:
-        person_id: Unique ID (student number, employee ID, etc.)
-        name: Full name
-        person_type: Type (student/teacher/staff)
-        department: Department/program
-        image: JPEG/PNG image file with face
-    
-    Returns:
-        Enrollment result with quality score and status
     """
     # Read uploaded image
     contents = await image.read()
@@ -48,12 +56,32 @@ async def enroll_person(
             detail="Invalid image file"
         )
 
+    parsed_joining_date = None
+    if joining_date:
+        try:
+            parsed_joining_date = datetime.fromisoformat(joining_date)
+        except ValueError:
+            pass
+
     result = recognition_service.enroll_person(
         person_id=person_id,
         name=name,
         image=frame,
         person_type=person_type,
         department=department,
+        admission_number=admission_number,
+        gender=gender,
+        grade=grade,
+        class_name=class_name,
+        section=section,
+        academic_session=academic_session,
+        status=status,
+        assigned_entrance_policy=assigned_entrance_policy,
+        employee_id=employee_id,
+        designation=designation,
+        shift=shift,
+        grace_period=grace_period,
+        joining_date=parsed_joining_date,
     )
 
     if not result["success"]:
@@ -140,6 +168,21 @@ async def list_people(
                 "is_active": p.is_active,
                 "enrollment_date": p.enrollment_date.isoformat(),
                 "num_embeddings": len(p.embeddings),
+                # Student fields
+                "admission_number": p.admission_number,
+                "gender": p.gender,
+                "grade": p.grade,
+                "class_name": p.class_name,
+                "section": p.section,
+                "academic_session": p.academic_session,
+                "status": p.status,
+                "assigned_entrance_policy": p.assigned_entrance_policy,
+                # Employee fields
+                "employee_id": p.employee_id,
+                "designation": p.designation,
+                "shift": p.shift,
+                "grace_period": p.grace_period,
+                "joining_date": p.joining_date.isoformat() if p.joining_date else None,
             }
             for p in people
         ]
@@ -181,6 +224,21 @@ async def get_person_detail(person_id: str):
             "department": person.department,
             "is_active": person.is_active,
             "enrollment_date": person.enrollment_date.isoformat(),
+            # Student fields
+            "admission_number": person.admission_number,
+            "gender": person.gender,
+            "grade": person.grade,
+            "class_name": person.class_name,
+            "section": person.section,
+            "academic_session": person.academic_session,
+            "status": person.status,
+            "assigned_entrance_policy": person.assigned_entrance_policy,
+            # Employee fields
+            "employee_id": person.employee_id,
+            "designation": person.designation,
+            "shift": person.shift,
+            "grace_period": person.grace_period,
+            "joining_date": person.joining_date.isoformat() if person.joining_date else None,
             "embeddings": [
                 {
                     "id": e.id,
@@ -202,6 +260,21 @@ class PersonUpdate(BaseModel):
     person_type: str = None
     department: str = None
     is_active: bool = None
+    # Student fields
+    admission_number: str = None
+    gender: str = None
+    grade: str = None
+    class_name: str = None
+    section: str = None
+    academic_session: str = None
+    status: str = None
+    assigned_entrance_policy: str = None
+    # Employee fields
+    employee_id: str = None
+    designation: str = None
+    shift: str = None
+    grace_period: int = None
+    joining_date: str = None
 
 @router.put("/update/{person_id}")
 async def update_person(person_id: str, data: PersonUpdate):
@@ -221,6 +294,42 @@ async def update_person(person_id: str, data: PersonUpdate):
         if data.is_active is not None:
             person.is_active = data.is_active
             
+        # Student specific fields
+        if data.admission_number is not None:
+            person.admission_number = data.admission_number
+        if data.gender is not None:
+            person.gender = data.gender
+        if data.grade is not None:
+            person.grade = data.grade
+        if data.class_name is not None:
+            person.class_name = data.class_name
+        if data.section is not None:
+            person.section = data.section
+        if data.academic_session is not None:
+            person.academic_session = data.academic_session
+        if data.status is not None:
+            person.status = data.status
+        if data.assigned_entrance_policy is not None:
+            person.assigned_entrance_policy = data.assigned_entrance_policy
+            
+        # Employee specific fields
+        if data.employee_id is not None:
+            person.employee_id = data.employee_id
+        if data.designation is not None:
+            person.designation = data.designation
+        if data.shift is not None:
+            person.shift = data.shift
+        if data.grace_period is not None:
+            person.grace_period = data.grace_period
+        if data.joining_date is not None:
+            if data.joining_date == "":
+                person.joining_date = None
+            else:
+                try:
+                    person.joining_date = datetime.fromisoformat(data.joining_date)
+                except ValueError:
+                    pass
+            
         db.commit()
         db.refresh(person)
         recognition_service.embedding_cache.refresh()
@@ -231,7 +340,20 @@ async def update_person(person_id: str, data: PersonUpdate):
             "name": person.name,
             "person_type": person.person_type,
             "department": person.department,
-            "is_active": person.is_active
+            "is_active": person.is_active,
+            "admission_number": person.admission_number,
+            "gender": person.gender,
+            "grade": person.grade,
+            "class_name": person.class_name,
+            "section": person.section,
+            "academic_session": person.academic_session,
+            "status": person.status,
+            "assigned_entrance_policy": person.assigned_entrance_policy,
+            "employee_id": person.employee_id,
+            "designation": person.designation,
+            "shift": person.shift,
+            "grace_period": person.grace_period,
+            "joining_date": person.joining_date.isoformat() if person.joining_date else None,
         }
     except Exception as e:
         db.rollback()

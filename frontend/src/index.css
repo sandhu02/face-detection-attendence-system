@@ -2,16 +2,16 @@
 
 :root {
   /* Brand Colors */
-  --ink-900: #101C4D;
-  --ink-800: #16225A;
-  --navy-800: #1E4AA8;
-  --navy-600: #2E5FC7;
+  --ink-900: #006A3C;
+  --ink-800: #165a49;
+  --navy-800: #4ac787;
+  --navy-600: #1fc16d;
 
   /* Accent Colors */
-  --crimson-700: #C8202F;
-  --crimson-800: #9E1722;
+  --crimson-700: #006A3C;
+  --crimson-800: #1fc16d;
   --crimson-050: #FBEAEA;
-  --gold-500: #E8B923;
+  --gold-500: #E7B928;
   --gold-600: #C79A12;
   --gold-100: #FBF0CE;
 
@@ -92,15 +92,41 @@ code, pre, .mono {
   z-index: 10;
 }
 
-.sidebar-logo {
-  padding: 24px 20px;
+.sidebar-header {
+  padding: 20px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 12px;
 }
 
-.sidebar-logo h2 {
+.sidebar-logo {
+  width: 44px;
+  height: 44px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  flex-shrink: 0;
+}
+
+.sidebar-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.sidebar-title {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.sidebar-title h2 {
+  margin: 0;
+
   color: var(--gold-500);
   font-size: 15px;
   letter-spacing: 0.05em;
@@ -108,7 +134,7 @@ code, pre, .mono {
   text-transform: uppercase;
 }
 
-.sidebar-logo span {
+.sidebar-title span {
   font-size: 10.5px;
   color: rgba(255, 255, 255, 0.6);
   font-weight: 500;
@@ -628,6 +654,12 @@ code, pre, .mono {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.login-logo img{
+  width: 150px;
+  height: 150px;
+  object-fit: contain;
 }
 
 .login-left h1 {

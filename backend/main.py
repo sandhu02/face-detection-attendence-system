@@ -1,5 +1,11 @@
 import logging
 from pathlib import Path
+from dotenv import load_dotenv
+
+# Load environment variables from .env file (check root and backend/)
+backend_dir = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=backend_dir.parent / ".env")
+load_dotenv(dotenv_path=backend_dir / ".env")
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware

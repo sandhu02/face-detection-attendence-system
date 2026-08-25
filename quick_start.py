@@ -33,6 +33,12 @@ import argparse
 import cv2
 import requests
 from pathlib import Path
+from dotenv import load_dotenv
+
+# Load environment variables from .env file (check root and backend/)
+root_dir = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=root_dir / ".env")
+load_dotenv(dotenv_path=root_dir / "backend" / ".env")
 
 
 def test_database():

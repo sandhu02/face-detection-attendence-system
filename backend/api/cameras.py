@@ -41,6 +41,7 @@ async def list_cameras(active_only: bool = False):
             {
                 "id": c.id,
                 "camera_name": c.camera_name,
+                "rtsp_url": c.rtsp_url,
                 "location": c.location,
                 "is_active": c.is_active,
                 "created_at": c.created_at.isoformat(),
@@ -260,3 +261,106 @@ async def get_camera_stream(camera_id: int):
             "Expires": "0"
         }
     )
+
+
+from pydantic import BaseModel
+
+class CameraUpdate(BaseModel):
+    camera_name: str = None
+    rtsp_url: str = None
+    location: str = None
+    is_active: bool = None
+
+
+@router.put("/update/{camera_id}")
+async def update_camera(camera_id: int, data: CameraUpdate):
+    """
+    Update a camera configuration.
+    """
+    db = SessionLocal()
+    try:
+        camera = db.query(CameraStream).filter(CameraStream.id == camera_id).first()
+        if not camera:
+            raise HTTPException(
+                status_code=404,
+                detail="Camera not found"
+            )
+        
+        if data.camera_name is not None:
+            # Check if name is taken by another camera
+            existing = db.query(CameraStream).filter(
+                CameraStream.camera_name == data.camera_name,
+                CameraStream.id != camera_id
+            ).first()
+            if existing:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Camera '{data.camera_name}' already exists"
+                )
+            camera.camera_name = data.camera_name
+            
+        if data.rtsp_url is not None:
+            camera.rtsp_url = data.rtsp_url
+            
+        if data.location is not None:
+            camera.location = data.location
+            
+        if data.is_active is not None:
+            camera.is_active = data.is_active
+            
+        db.commit()
+        db.refresh(camera)
+        
+        return {
+            "success": True,
+            "id": camera.id,
+            "camera_name": camera.camera_name,
+            "location": camera.location,
+            "is_active": camera.is_active,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to update camera: {str(e)}"
+        )
+    finally:
+        db.close()
+
+
+@router.delete("/delete/{camera_id}")
+async def delete_camera(camera_id: int):
+    """
+    Delete a camera configuration and its related observations and attendances.
+    """
+    db = SessionLocal()
+    try:
+        camera = db.query(CameraStream).filter(CameraStream.id == camera_id).first()
+        if not camera:
+            raise HTTPException(
+                status_code=404,
+                detail="Camera not found"
+            )
+        
+        from backend.database.models import Observation, Attendance
+        # Delete related observations and attendances to prevent foreign key errors
+        db.query(Observation).filter(Observation.camera_id == camera_id).delete()
+        db.query(Attendance).filter(Attendance.camera_id == camera_id).delete()
+        
+        db.delete(camera)
+        db.commit()
+        
+        return {
+            "success": True,
+            "message": f"Camera '{camera_id}' successfully deleted"
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail=f"Failed to delete camera: {str(e)}"
+        )
+    finally:
+        db.close()

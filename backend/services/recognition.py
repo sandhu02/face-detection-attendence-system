@@ -35,6 +35,19 @@ class RecognitionService:
         image: np.ndarray,
         person_type: str = "student",
         department: Optional[str] = None,
+        admission_number: Optional[str] = None,
+        gender: Optional[str] = None,
+        grade: Optional[str] = None,
+        class_name: Optional[str] = None,
+        section: Optional[str] = None,
+        academic_session: Optional[str] = None,
+        status: Optional[str] = None,
+        assigned_entrance_policy: Optional[str] = None,
+        employee_id: Optional[str] = None,
+        designation: Optional[str] = None,
+        shift: Optional[str] = None,
+        grace_period: Optional[int] = None,
+        joining_date: Optional[datetime] = None,
     ) -> Dict:
         """Enroll a new person with a face image."""
         db = SessionLocal()
@@ -90,12 +103,42 @@ class RecognitionService:
                 existing_person.name = name
                 existing_person.person_type = person_type
                 existing_person.department = department
+                # Student fields
+                existing_person.admission_number = admission_number
+                existing_person.gender = gender
+                existing_person.grade = grade
+                existing_person.class_name = class_name
+                existing_person.section = section
+                existing_person.academic_session = academic_session
+                existing_person.status = status
+                existing_person.assigned_entrance_policy = assigned_entrance_policy
+                # Employee fields
+                existing_person.employee_id = employee_id
+                existing_person.designation = designation
+                existing_person.shift = shift
+                existing_person.grace_period = grace_period
+                existing_person.joining_date = joining_date
             else:
                 existing_person = Person(
                     person_id=person_id,
                     name=name,
                     person_type=person_type,
                     department=department,
+                    # Student specific fields
+                    admission_number=admission_number,
+                    gender=gender,
+                    grade=grade,
+                    class_name=class_name,
+                    section=section,
+                    academic_session=academic_session,
+                    status=status,
+                    assigned_entrance_policy=assigned_entrance_policy,
+                    # Employee specific fields
+                    employee_id=employee_id,
+                    designation=designation,
+                    shift=shift,
+                    grace_period=grace_period,
+                    joining_date=joining_date,
                 )
                 db.add(existing_person)
 

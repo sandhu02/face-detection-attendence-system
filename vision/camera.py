@@ -11,6 +11,13 @@ import logging
 import numpy as np
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Union
+from dotenv import load_dotenv
+from pathlib import Path
+
+# Load environment variables from .env file (check root and backend/)
+vision_dir = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=vision_dir.parent / ".env")
+load_dotenv(dotenv_path=vision_dir.parent / "backend" / ".env")
 
 from vision.detector import FaceDetector
 from vision.quality import FaceQualityAssessor
