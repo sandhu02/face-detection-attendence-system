@@ -50,7 +50,18 @@ class FaceDetector:
             os.environ.setdefault("OMP_NUM_THREADS", str(ONNX_NUM_THREADS))
             os.environ.setdefault("MKL_NUM_THREADS", str(ONNX_NUM_THREADS))
 
-        self.app = FaceAnalysis(name=model_name)
+        # Dynamically select execution providers for ONNX Runtime
+        providers = []
+        if use_gpu:
+            import onnxruntime as ort
+            available = ort.get_available_providers()
+            if "CUDAExecutionProvider" in available:
+                providers.append("CUDAExecutionProvider")
+            if "DmlExecutionProvider" in available:
+                providers.append("DmlExecutionProvider")
+        providers.append("CPUExecutionProvider")
+
+        self.app = FaceAnalysis(name=model_name, providers=providers)
         ctx_id = 0 if use_gpu else -1
         self.app.prepare(ctx_id=ctx_id, det_size=self.det_size)
 

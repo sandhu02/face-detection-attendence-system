@@ -35,6 +35,7 @@ from config.URLs import (
     OBSERVATION_COOLDOWN_SECONDS,
     RECOGNITION_THRESHOLD,
     USE_GPU,
+    SHOW_STREAM_WINDOWS,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -53,7 +54,7 @@ class FrameCaptureThread(threading.Thread):
         self.max_queue_size = max_queue_size
         self.frame_queue = queue.Queue(maxsize=max_queue_size)
         self.stop_event = threading.Event()
-        self.is_simulated = False
+        self.is_offline = False
         self.cap = None
 
         try:
@@ -63,76 +64,49 @@ class FrameCaptureThread(threading.Thread):
                 self.cap = cv2.VideoCapture(rtsp_url, cv2.CAP_FFMPEG)
                 
             if not self.cap or not self.cap.isOpened():
-                logger.warning("Could not open camera stream %s. Falling back to Simulation Mode.", rtsp_url)
-                self.is_simulated = True
+                logger.warning("Could not open camera stream %s. Falling back to Offline Mode.", rtsp_url)
+                self.is_offline = True
         except Exception as e:
-            logger.warning("Exception opening camera stream: %s. Falling back to Simulation Mode.", e)
-            self.is_simulated = True
+            logger.warning("Exception opening camera stream: %s. Falling back to Offline Mode.", e)
+            self.is_offline = True
 
     def run(self):
-        """Continuously read frames or generate simulation frames."""
+        """Continuously read frames or generate offline placeholder frames."""
         import time
-        import random
         
         sim_width, sim_height = 640, 480
-        frame_idx = 0
         
         while not self.stop_event.is_set():
-            if not self.is_simulated and self.cap:
+            if not self.is_offline and self.cap:
                 ret, frame = self.cap.read()
                 if not ret:
-                    logger.warning("Failed to read frame from camera stream. Switching to Simulation Mode.")
-                    self.is_simulated = True
+                    logger.warning("Failed to read frame from camera stream. Switching to Offline Mode.")
+                    self.is_offline = True
                     continue
             else:
-                # Generate a simulated frame
-                # Create a dark navy/grey background
+                # Generate an offline frame
                 frame = np.zeros((sim_height, sim_width, 3), dtype=np.uint8)
+                cv2.rectangle(frame, (0, 0), (sim_width, sim_height), (22, 23, 29), -1)
                 
-                # Draw grid lines to make it look like a camera system
-                for y in range(0, sim_height, 40):
-                    cv2.line(frame, (0, y), (sim_width, y), (30, 30, 35), 1)
-                for x in range(0, sim_width, 40):
-                    cv2.line(frame, (x, 0), (x, sim_height), (30, 30, 35), 1)
+                text = "Camera offline"
+                font = cv2.FONT_HERSHEY_SIMPLEX
+                font_scale = 0.8
+                thickness = 2
+                text_size = cv2.getTextSize(text, font, font_scale, thickness)[0]
+                text_x = (sim_width - text_size[0]) // 2
+                text_y = (sim_height + text_size[1]) // 2
                 
-                # Draw a UI circle in the center
-                center = (sim_width // 2, sim_height // 2)
-                radius = 120 + int(5 * np.sin(frame_idx * 0.1))
-                cv2.circle(frame, center, radius, (40, 40, 50), 2)
-                cv2.circle(frame, center, 4, (0, 255, 0), -1)
-                
-                # Blinking REC dot
-                if (frame_idx // 15) % 2 == 0:
-                    cv2.circle(frame, (30, 30), 8, (0, 0, 255), -1)
-                    cv2.putText(frame, "REC", (45, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 255), 2)
-                else:
-                    cv2.putText(frame, "REC", (45, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (100, 100, 100), 2)
-                
-                # Display status text
-                cv2.putText(frame, f"FEED: {self.camera_name} (SIMULATED)", (30, sim_height - 60), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (232, 185, 35), 2)
-                cv2.putText(frame, f"TIME: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}", (30, sim_height - 30), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-                
-                # Generate mock scanning overlay lines
-                scan_y = (frame_idx * 3) % sim_height
-                cv2.line(frame, (0, scan_y), (sim_width, scan_y), (100, 100, 100), 1)
-                
-                # Every 250 frames, simulate a person detection by injecting a mock box
-                cycle = frame_idx % 250
-                if 50 <= cycle <= 150:
-                    box_x = 220 + int(20 * np.sin(cycle * 0.05))
-                    box_y = 150 + int(10 * np.cos(cycle * 0.05))
-                    cv2.rectangle(frame, (box_x, box_y), (box_x + 160, box_y + 200), (0, 255, 0), 2)
-                    
-                    # Target reticle corners
-                    cv2.line(frame, (box_x, box_y), (box_x + 20, box_y), (0, 255, 0), 3)
-                    cv2.line(frame, (box_x, box_y), (box_x, box_y + 20), (0, 255, 0), 3)
-                    cv2.line(frame, (box_x + 160, box_y), (box_x + 140, box_y), (0, 255, 0), 3)
-                    cv2.line(frame, (box_x + 160, box_y), (box_x + 160, box_y + 20), (0, 255, 0), 3)
-                    
-                    cv2.putText(frame, "Muhammad Ali (98%)", (box_x, box_y - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 0), 2)
-                
-                frame_idx += 1
-                time.sleep(0.033) # 30 FPS
+                cv2.putText(
+                    frame,
+                    text,
+                    (text_x, text_y),
+                    font,
+                    font_scale,
+                    (80, 80, 240),
+                    thickness,
+                    cv2.LINE_AA
+                )
+                time.sleep(0.2)
             
             try:
                 self.frame_queue.put_nowait(frame)
@@ -143,7 +117,7 @@ class FrameCaptureThread(threading.Thread):
                     pass
                 self.frame_queue.put_nowait(frame)
 
-        if not self.is_simulated and self.cap:
+        if not self.is_offline and self.cap:
             self.cap.release()
 
     def get_frame(self, timeout: float = 0.1):
@@ -156,7 +130,7 @@ class FrameCaptureThread(threading.Thread):
     def stop(self):
         """Signal the capture thread to stop."""
         self.stop_event.set()
-        if not self.is_simulated and self.cap:
+        if not self.is_offline and self.cap:
             self.cap.release()
 
 
@@ -400,7 +374,7 @@ class CameraProcessor:
         logger.info("Connecting to: %s (%s)", self.camera_name, self.rtsp_url)
 
         capture_thread = FrameCaptureThread(self.rtsp_url, self.camera_name)
-        if not capture_thread.is_simulated and (not capture_thread.cap or not capture_thread.cap.isOpened()):
+        if not capture_thread.is_offline and (not capture_thread.cap or not capture_thread.cap.isOpened()):
             logger.error("Could not connect to camera")
             return False
 
@@ -409,15 +383,32 @@ class CameraProcessor:
         window_name = f"Face Recognition - {self.camera_name}"
         
         window_created = False
-        try:
-            cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
-            cv2.resizeWindow(window_name, DISPLAY_WIDTH, DISPLAY_HEIGHT)
-            window_created = True
-        except Exception as e:
-            logger.info("Could not create window for %s (running headless): %s", self.camera_name, e)
+        if SHOW_STREAM_WINDOWS:
+            try:
+                cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+                cv2.resizeWindow(window_name, DISPLAY_WIDTH, DISPLAY_HEIGHT)
+                window_created = True
+            except Exception as e:
+                logger.info("Could not create window for %s (running headless): %s", self.camera_name, e)
 
         try:
+            import time
             while True:
+                # Check database status periodically (every 5 seconds) to see if camera is deactivated
+                now_time = time.time()
+                if not hasattr(self, "_last_active_check") or (now_time - self._last_active_check > 5.0):
+                    self._last_active_check = now_time
+                    db = SessionLocal()
+                    try:
+                        camera = db.query(CameraStream).filter(CameraStream.id == self.camera_id).first()
+                        if camera and not camera.is_active:
+                            logger.info("Camera %s (ID: %d) deactivated in database. Stopping stream processing.", self.camera_name, self.camera_id)
+                            break
+                    except Exception as ex:
+                        logger.error("Failed to query camera status from database: %s", ex)
+                    finally:
+                        db.close()
+
                 frame = capture_thread.get_frame(timeout=0.1)
                 if frame is None:
                     if not capture_thread.is_alive():
@@ -426,45 +417,47 @@ class CameraProcessor:
                     continue
 
                 self.frame_count += 1
-                run_detection = self.frame_count % FRAME_SKIP_INTERVAL == 0
+                
+                # Only run detection and add text overlay if the camera is online
+                if not capture_thread.is_offline:
+                    run_detection = self.frame_count % FRAME_SKIP_INTERVAL == 0
 
-                if run_detection:
-                    self.processed_count += 1
-                    detections = self.detector.detect(frame)
-                    detections = self.detector.filter_by_confidence(
-                        detections,
-                        min_confidence=MIN_FACE_CONFIDENCE,
-                    )
-
-                    if detections:
-                        quality_result = self.quality_assessor.filter_faces(
-                            frame, detections
+                    if run_detection:
+                        self.processed_count += 1
+                        detections = self.detector.detect(frame)
+                        detections = self.detector.filter_by_confidence(
+                            detections,
+                            min_confidence=MIN_FACE_CONFIDENCE,
                         )
+
                         good_faces = []
-                        for assessment in quality_result["assessments"]:
-                            if assessment["is_good_quality"]:
-                                face = assessment["detection"]
-                                face["quality_score"] = assessment["quality_score"]
-                                good_faces.append(face)
+                        if detections:
+                            quality_result = self.quality_assessor.filter_faces(
+                                frame, detections
+                            )
+                            for assessment in quality_result["assessments"]:
+                                if assessment["is_good_quality"]:
+                                    face = assessment["detection"]
+                                    face["quality_score"] = assessment["quality_score"]
+                                    good_faces.append(face)
 
-                        if good_faces:
-                            self._process_detections(frame, good_faces)
+                        self._process_detections(frame, good_faces)
 
-                self._draw_tracks(frame)
+                    self._draw_tracks(frame)
 
-                stats_text = (
-                    f"Frames: {self.frame_count} | Processed: {self.processed_count} "
-                    f"| Detections: {self.detection_count} | Recognized: {self.recognition_count}"
-                )
-                cv2.putText(
-                    frame,
-                    stats_text,
-                    (10, 30),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.7,
-                    (255, 255, 255),
-                    2,
-                )
+                    stats_text = (
+                        f"Frames: {self.frame_count} | Processed: {self.processed_count} "
+                        f"| Detections: {self.detection_count} | Recognized: {self.recognition_count}"
+                    )
+                    cv2.putText(
+                        frame,
+                        stats_text,
+                        (10, 30),
+                        cv2.FONT_HERSHEY_SIMPLEX,
+                        0.7,
+                        (255, 255, 255),
+                        2,
+                    )
 
                 # Save annotated frame for live stream endpoint
                 # Write to temp file and rename to avoid Windows file sharing locks
@@ -485,6 +478,23 @@ class CameraProcessor:
                 except Exception as ex:
                     logger.error("Failed to save live frame image: %s", ex)
 
+                # Update camera live status file
+                try:
+                    from config.URLs import STORAGE_PATH
+                    import time
+                    status_path = os.path.join(STORAGE_PATH, f"status_{self.camera_id}.txt")
+                    status_str = "offline" if capture_thread.is_offline else "online"
+                    now_time = time.time()
+                    if (not hasattr(self, "_last_status_write") or 
+                            (now_time - self._last_status_write > 2.0) or 
+                            (getattr(self, "_last_status_val", None) != status_str)):
+                        with open(status_path, "w") as f:
+                            f.write(status_str)
+                        self._last_status_write = now_time
+                        self._last_status_val = status_str
+                except Exception as ex:
+                    logger.error("Failed to save live camera status file: %s", ex)
+
                 if window_created:
                     try:
                         display_frame = cv2.resize(frame, (DISPLAY_WIDTH, DISPLAY_HEIGHT))
@@ -500,6 +510,16 @@ class CameraProcessor:
         finally:
             capture_thread.stop()
             capture_thread.join(timeout=2)
+            
+            # Cleanly set status to offline on shutdown
+            try:
+                from config.URLs import STORAGE_PATH
+                status_path = os.path.join(STORAGE_PATH, f"status_{self.camera_id}.txt")
+                with open(status_path, "w") as f:
+                    f.write("offline")
+            except Exception:
+                pass
+
             if window_created:
                 try:
                     cv2.destroyWindow(window_name)
@@ -520,51 +540,67 @@ import threading
 if __name__ == "__main__":
     from backend.database.session import SessionLocal
     from backend.database.models import CameraStream
-    
-    db = SessionLocal()
-    cameras_to_process = []
-    try:
-        db_cameras = db.query(CameraStream).filter(CameraStream.is_active == True).all()
-        if db_cameras:
-            logger.info("Found %d active cameras in database", len(db_cameras))
-            for cam in db_cameras:
-                url = cam.rtsp_url
-                try:
-                    if str(url).isdigit():
-                        url = int(url)
-                except Exception:
-                    pass
-                cameras_to_process.append({
-                    "camera_name": cam.camera_name,
-                    "rtsp_url": url
-                })
-        else:
-            logger.info("No active cameras found in database. Using config fallbacks.")
-            cameras_to_process = CAMERA_CONFIGS
-    except Exception as e:
-        logger.error("Failed to query cameras from database: %s. Using config fallback.", e)
-        cameras_to_process = CAMERA_CONFIGS
-    finally:
-        db.close()
+    import time
 
-    if not cameras_to_process:
-        logger.error("No cameras configured or found to process.")
-    else:
-        threads = []
-        for config in cameras_to_process:
-            processor = CameraProcessor(
-                camera_name=config.get("camera_name"),
-                rtsp_url=config.get("rtsp_url"),
-            )
-            t = threading.Thread(target=processor.process, daemon=True)
-            t.start()
-            threads.append(t)
-            logger.info("Started camera processing thread for: %s (%s)", config.get("camera_name"), config.get("rtsp_url"))
-        
-        # Keep main thread running
-        try:
-            while True:
-                for t in threads:
-                    t.join(timeout=1.0)
-        except KeyboardInterrupt:
-            logger.info("Stopping camera processing service...")
+    active_processors = {}  # camera_id -> (thread, processor)
+    logger.info("Starting camera processing service...")
+
+    try:
+        while True:
+            db = SessionLocal()
+            try:
+                # Populate default fallback cameras if database is completely empty
+                if db.query(CameraStream).count() == 0:
+                    logger.info("Database is empty. Populating with default fallback cameras.")
+                    for config in CAMERA_CONFIGS:
+                        cam = CameraStream(
+                            camera_name=config.get("camera_name"),
+                            rtsp_url=str(config.get("rtsp_url")),
+                            location=config.get("location", config.get("camera_name")),
+                            is_active=True
+                        )
+                        db.add(cam)
+                    db.commit()
+
+                # Get all active cameras
+                db_cameras = db.query(CameraStream).filter(CameraStream.is_active == True).all()
+                active_ids = {cam.id for cam in db_cameras}
+
+                # Start threads for newly activated cameras
+                for cam in db_cameras:
+                    if cam.id not in active_processors:
+                        url = cam.rtsp_url
+                        try:
+                            if str(url).isdigit():
+                                url = int(url)
+                        except Exception:
+                            pass
+
+                        processor = CameraProcessor(
+                            camera_name=cam.camera_name,
+                            rtsp_url=url,
+                        )
+                        t = threading.Thread(target=processor.process, daemon=True)
+                        t.start()
+                        active_processors[cam.id] = (t, processor)
+                        logger.info("Started camera processing thread for: %s (ID: %d)", cam.camera_name, cam.id)
+
+            except Exception as e:
+                logger.error("Error updating camera streams from database: %s", e)
+            finally:
+                db.close()
+
+            # Clean up finished/deactivated camera threads
+            finished_ids = []
+            for cam_id, (t, processor) in active_processors.items():
+                if not t.is_alive():
+                    finished_ids.append(cam_id)
+
+            for cam_id in finished_ids:
+                logger.info("Cleaned up camera processing thread for ID %d", cam_id)
+                del active_processors[cam_id]
+
+            time.sleep(2.0)
+
+    except KeyboardInterrupt:
+        logger.info("Stopping camera processing service...")

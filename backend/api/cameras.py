@@ -11,6 +11,24 @@ from backend.database.session import SessionLocal
 from backend.database.models import CameraStream
 
 
+def check_camera_online(camera_id: int) -> bool:
+    import os
+    import time
+    from config.URLs import STORAGE_PATH
+    status_path = os.path.join(STORAGE_PATH, f"status_{camera_id}.txt")
+    if os.path.exists(status_path):
+        try:
+            mtime = os.path.getmtime(status_path)
+            # If updated in the last 10 seconds
+            if time.time() - mtime < 10:
+                with open(status_path, "r") as f:
+                    status = f.read().strip()
+                return status == "online"
+        except Exception:
+            pass
+    return False
+
+
 router = APIRouter(
     prefix="/cameras",
     tags=["Cameras"]
@@ -44,6 +62,7 @@ async def list_cameras(active_only: bool = False):
                 "rtsp_url": c.rtsp_url,
                 "location": c.location,
                 "is_active": c.is_active,
+                "is_online": check_camera_online(c.id),
                 "created_at": c.created_at.isoformat(),
             }
             for c in cameras
@@ -144,6 +163,7 @@ async def get_camera_detail(camera_id: int):
             "camera_name": camera.camera_name,
             "location": camera.location,
             "is_active": camera.is_active,
+            "is_online": check_camera_online(camera_id),
             "observations_1h": recent_obs,
             "created_at": camera.created_at.isoformat(),
         }
@@ -200,57 +220,86 @@ from fastapi.responses import StreamingResponse
 @router.get("/{camera_id}/stream")
 async def get_camera_stream(camera_id: int):
     """Serve a live MJPEG stream for a camera from its latest saved frame."""
+    db = SessionLocal()
+    try:
+        camera = db.query(CameraStream).filter(CameraStream.id == camera_id).first()
+        if not camera:
+            raise HTTPException(status_code=404, detail="Camera not found")
+        if not camera.is_active:
+            raise HTTPException(status_code=400, detail="Camera stream is disabled")
+    finally:
+        db.close()
+
     async def frame_generator():
+        import time
         from config.URLs import STORAGE_PATH
         live_path = os.path.join(STORAGE_PATH, f"live_{camera_id}.jpg")
         
+        last_active_check = 0.0
+        is_camera_active = True
+        
         while True:
-            if os.path.exists(live_path):
+            # Periodically verify that the camera is still active in the database
+            now = time.time()
+            if now - last_active_check > 2.0:
+                last_active_check = now
+                db_session = SessionLocal()
+                try:
+                    cam = db_session.query(CameraStream).filter(CameraStream.id == camera_id).first()
+                    is_camera_active = cam.is_active if cam else False
+                except Exception:
+                    pass
+                finally:
+                    db_session.close()
+            
+            if not is_camera_active:
+                break
+                
+            frame_bytes = None
+            if check_camera_online(camera_id) and os.path.exists(live_path):
                 try:
                     with open(live_path, "rb") as f:
                         frame_bytes = f.read()
-                    
-                    yield (b'--frame\r\n'
-                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
                 except Exception:
                     pass
             else:
                 try:
                     import cv2
                     import numpy as np
-                    import time
-                    from datetime import datetime
                     
                     # Create a dark placeholder image
                     img = np.zeros((360, 640, 3), dtype=np.uint8)
                     cv2.rectangle(img, (0, 0), (640, 360), (22, 23, 29), -1)
                     
-                    # Blinking warning indicator dot
-                    dot_color = (200, 32, 47) if int(time.time()) % 2 == 0 else (88, 95, 120)
-                    cv2.circle(img, (30, 30), 8, dot_color, -1)
+                    text = "Camera offline"
+                    font = cv2.FONT_HERSHEY_SIMPLEX
+                    font_scale = 0.8
+                    thickness = 2
+                    text_size = cv2.getTextSize(text, font, font_scale, thickness)[0]
+                    text_x = (640 - text_size[0]) // 2
+                    text_y = (360 + text_size[1]) // 2
                     
-                    cv2.putText(img, "OFFLINE", (45, 36), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 32, 47), 2)
-                    cv2.putText(img, f"CCTV Ingest Offline (ID: {camera_id})", (30, 100), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
-                    cv2.putText(img, "Vision Ingest Service Not Active", (30, 150), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (150, 150, 150), 2)
-                    cv2.putText(img, "Run: python vision/camera.py", (30, 200), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (232, 185, 35), 1)
-                    cv2.putText(img, f"UTC Time: {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')}", (30, 300), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                    cv2.putText(
+                        img,
+                        text,
+                        (text_x, text_y),
+                        font,
+                        font_scale,
+                        (80, 80, 240),
+                        thickness,
+                        cv2.LINE_AA
+                    )
                     
                     _, jpeg = cv2.imencode('.jpg', img)
                     frame_bytes = jpeg.tobytes()
-                    yield (b'--frame\r\n'
-                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
                 except Exception:
                     pass
             
+            if frame_bytes:
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+            
             await asyncio.sleep(0.1)  # ~10 FPS limit
-
-    db = SessionLocal()
-    try:
-        camera = db.query(CameraStream).filter(CameraStream.id == camera_id).first()
-        if not camera:
-            raise HTTPException(status_code=404, detail="Camera not found")
-    finally:
-        db.close()
 
     return StreamingResponse(
         frame_generator(),

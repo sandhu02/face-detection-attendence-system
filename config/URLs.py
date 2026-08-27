@@ -35,20 +35,21 @@ if not CAMERA_CONFIGS:
     ]
 
 # Model Configuration
-USE_GPU = os.getenv("USE_GPU", "False").lower() == "true"
-INSIGHTFACE_MODEL = os.getenv("INSIGHTFACE_MODEL", "buffalo_l")
+USE_GPU = os.getenv("USE_GPU", "True").lower() == "true"
+INSIGHTFACE_MODEL = os.getenv("INSIGHTFACE_MODEL", "buffalo_s")
 DETECTION_SIZE = int(os.getenv("DETECTION_SIZE", "320"))
-DETECTION_FRAME_MAX_WIDTH = int(os.getenv("DETECTION_FRAME_MAX_WIDTH", "640"))
+DETECTION_FRAME_MAX_WIDTH = int(os.getenv("DETECTION_FRAME_MAX_WIDTH", "480"))
 ONNX_NUM_THREADS = int(os.getenv("ONNX_NUM_THREADS", "4"))
 MIN_FACE_CONFIDENCE = float(os.getenv("MIN_FACE_CONFIDENCE", "0.5"))
 MIN_FACE_SIZE = int(os.getenv("MIN_FACE_SIZE", "50"))
 
 # Performance Configuration
-FRAME_SKIP_INTERVAL = max(1, int(os.getenv("FRAME_SKIP_INTERVAL", "3")))
+FRAME_SKIP_INTERVAL = max(1, int(os.getenv("FRAME_SKIP_INTERVAL", "1")))
 EMBEDDING_CACHE_TTL_SECONDS = int(os.getenv("EMBEDDING_CACHE_TTL_SECONDS", "300"))
 OBSERVATION_COOLDOWN_SECONDS = int(os.getenv("OBSERVATION_COOLDOWN_SECONDS", "60"))
 DISPLAY_WIDTH = int(os.getenv("DISPLAY_WIDTH", "1280"))
 DISPLAY_HEIGHT = int(os.getenv("DISPLAY_HEIGHT", "720"))
+SHOW_STREAM_WINDOWS = os.getenv("SHOW_STREAM_WINDOWS", "False").lower() == "true"
 
 # Recognition Configuration
 RECOGNITION_THRESHOLD = float(os.getenv("RECOGNITION_THRESHOLD", "0.6"))

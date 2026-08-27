@@ -50,7 +50,7 @@ async def get_today_attendance(person_type: str = None):
                 "person_id": r.person.person_id if r.person else None,
                 "person_name": r.person.name if r.person else "Unknown",
                 "camera_name": r.camera.camera_name if r.camera else "Unknown",
-                "first_entry_time": r.first_entry_time.isoformat(),
+                "first_entry_time": r.first_entry_time.isoformat() + "Z",
                 "is_confirmed": r.is_confirmed,
             }
             for r in records
@@ -102,7 +102,7 @@ async def get_person_attendance(
                 {
                     "id": r.id,
                     "camera_name": r.camera.camera_name if r.camera else "Unknown",
-                    "first_entry_time": r.first_entry_time.isoformat(),
+                    "first_entry_time": r.first_entry_time.isoformat() + "Z",
                     "is_confirmed": r.is_confirmed,
                 }
                 for r in records
@@ -166,7 +166,7 @@ async def record_attendance(
             "success": True,
             "attendance_id": attendance.id,
             "person_id": person.person_id,
-            "first_entry_time": attendance.first_entry_time.isoformat(),
+            "first_entry_time": attendance.first_entry_time.isoformat() + "Z",
         }
     except Exception as e:
         db.rollback()
@@ -296,7 +296,7 @@ async def get_attendance_history(
                 "person_type": r.person.person_type if r.person else None,
                 "department": r.person.department if r.person else None,
                 "camera_name": r.camera.camera_name if r.camera else "Unknown",
-                "first_entry_time": r.first_entry_time.isoformat(),
+                "first_entry_time": r.first_entry_time.isoformat() + "Z",
                 "is_confirmed": r.is_confirmed,
                 "notes": r.notes,
             }
@@ -319,7 +319,7 @@ async def get_unknown_observations():
                 "id": o.id,
                 "camera_id": o.camera_id,
                 "camera_name": o.camera.camera_name if o.camera else "Unknown",
-                "observed_at": o.observed_at.isoformat(),
+                "observed_at": o.observed_at.isoformat() + "Z",
                 "snapshot_path": o.snapshot_path,
                 "confidence": o.confidence,
                 "quality_score": o.quality_score,

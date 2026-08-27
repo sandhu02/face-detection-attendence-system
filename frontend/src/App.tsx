@@ -18,7 +18,9 @@ import {
   Download,
   AlertTriangle,
   Camera,
-  UserCheck
+  UserCheck,
+  Maximize2,
+  Minimize2
 } from 'lucide-react'
 
 // Define Types
@@ -84,6 +86,7 @@ interface CameraConfig {
   rtsp_url: string
   location: string
   is_active: boolean
+  is_online?: boolean
   created_at: string
 }
 
@@ -345,6 +348,18 @@ function OverviewView({ headers }: { headers: any }) {
   const [cameras, setCameras] = useState<CameraConfig[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [maximizedCamera, setMaximizedCamera] = useState<CameraConfig | null>(null)
+
+  // Escape key handler to exit full screen
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMaximizedCamera(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   useEffect(() => {
     const fetchDashboardData = async () => {
@@ -477,9 +492,21 @@ function OverviewView({ headers }: { headers: any }) {
 
               <div className="camera-feed-overlay">
                 <span className="camera-feed-label">{cam.camera_name} — {cam.location}</span>
-                <span className={`camera-feed-status ${cam.is_active ? 'badge-good' : 'badge-bad'}`}>
-                  {cam.is_active ? 'Online' : 'Offline'}
-                </span>
+                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                  <span className={`camera-feed-status ${cam.is_online ? 'badge-good' : 'badge-bad'}`}>
+                    {cam.is_online ? 'Online' : 'Offline'}
+                  </span>
+                  {cam.is_active && (
+                    <button
+                      className="btn-camera-action"
+                      style={{ pointerEvents: 'auto' }}
+                      onClick={() => setMaximizedCamera(cam)}
+                      title="Maximize Stream"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}
@@ -506,7 +533,7 @@ function OverviewView({ headers }: { headers: any }) {
                 <tr>
                   <th>Person</th>
                   <th>Camera</th>
-                  <th>Time (UTC)</th>
+                  <th>Time</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -572,6 +599,37 @@ function OverviewView({ headers }: { headers: any }) {
           </div>
         </div>
       </div>
+
+      {maximizedCamera && (
+        <div className="maximized-stream-overlay" onClick={() => setMaximizedCamera(null)}>
+          <div className="maximized-stream-container" onClick={(e) => e.stopPropagation()}>
+            <img
+              src={`/cameras/${maximizedCamera.id}/stream?t=${refreshKey}`}
+              alt={maximizedCamera.camera_name}
+              onError={(e) => {
+                e.currentTarget.style.display = 'none'
+                const sibling = e.currentTarget.nextElementSibling as HTMLElement
+                if (sibling) {
+                  (sibling as HTMLElement).style.display = 'flex'
+                }
+              }}
+            />
+            <div className="camera-feed-offline" style={{ display: 'none' }}>
+              <Camera size={64} color="var(--ink-muted)" />
+              <div style={{ fontWeight: 600, fontSize: '18px' }}>Stream Disabled / Offline</div>
+            </div>
+
+            <div className="maximized-stream-header">
+              <div className="maximized-stream-title">
+                {maximizedCamera.camera_name} — {maximizedCamera.location}
+              </div>
+              <button className="maximized-stream-close" onClick={() => setMaximizedCamera(null)}>
+                <Minimize2 size={14} /> Exit Fullscreen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -1655,7 +1713,7 @@ function AttendanceView({ headers }: { headers: any }) {
                 <th>Department</th>
                 <th>Category</th>
                 <th>Camera Entrance</th>
-                <th>Timestamp (UTC)</th>
+                <th>Timestamp</th>
                 <th>Logs Note</th>
                 <th>Deduplicated Status</th>
               </tr>
@@ -2138,8 +2196,8 @@ function CamerasView({ headers }: { headers: any }) {
                   <td style={{ fontWeight: 700, color: 'var(--ink-900)' }}>{c.camera_name}</td>
                   <td>{c.location}</td>
                   <td>
-                    <span className={`badge ${c.is_active ? 'badge-good' : 'badge-bad'}`}>
-                      {c.is_active ? 'Online' : 'Offline'}
+                    <span className={`badge ${c.is_online ? 'badge-good' : 'badge-bad'}`}>
+                      {c.is_online ? 'Online' : 'Offline'}
                     </span>
                   </td>
                   <td>

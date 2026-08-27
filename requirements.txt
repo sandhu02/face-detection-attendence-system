@@ -15,7 +15,7 @@ numpy
 
 # Face Recognition
 insightface
-onnxruntime
+# onnxruntime    # on linux without GPU
 
 # Object Tracking
 motpy
@@ -25,4 +25,5 @@ python-dotenv
 python-multipart
 
 # Optional: For GPU acceleration
-# onnxruntime-gpu
+# onnxruntime-gpu      # for linux and nivida GPU
+onnxruntime-directml  # for windows and integrated graphics
