@@ -9,6 +9,7 @@ import threading
 import cv2
 import logging
 import numpy as np
+import websocket
 from datetime import datetime, timedelta
 from typing import Dict, Optional, Union
 from dotenv import load_dotenv
@@ -42,6 +43,59 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
+
+
+class StreamClient:
+    """Manages raw frame WebSocket connection to the backend server with automatic reconnects."""
+    def __init__(self, camera_id: int):
+        self.camera_id = camera_id
+        self.ws = None
+        self.connected = False
+        self.lock = threading.Lock()
+        
+        # Read backend host and port from config
+        from config.URLs import API_HOST, API_PORT
+        # Handle 0.0.0.0 bind address: connect to localhost (127.0.0.1) instead
+        host = "127.0.0.1" if API_HOST == "0.0.0.0" else API_HOST
+        self.ws_url = f"ws://{host}:{API_PORT}/cameras/{camera_id}/feed"
+        
+    def connect(self):
+        with self.lock:
+            if self.connected:
+                return True
+            try:
+                self.ws = websocket.create_connection(self.ws_url, timeout=2.0)
+                self.connected = True
+                logger.info("Connected frame stream to backend for camera ID %s", self.camera_id)
+                return True
+            except Exception as e:
+                self.connected = False
+                logger.debug("Failed to connect to backend stream: %s", e)
+                return False
+
+    def send_frame(self, frame_bytes: bytes):
+        if not self.connected:
+            self.connect()
+        if self.connected:
+            try:
+                self.ws.send_binary(frame_bytes)
+            except Exception as e:
+                self.connected = False
+                logger.warning("Disconnected from backend stream: %s", e)
+                try:
+                    self.ws.close()
+                except Exception:
+                    pass
+
+    def close(self):
+        with self.lock:
+            if self.ws:
+                try:
+                    self.ws.close()
+                except Exception:
+                    pass
+                self.connected = False
+                self.ws = None
 
 
 class FrameCaptureThread(threading.Thread):
@@ -157,6 +211,7 @@ class CameraProcessor:
 
         self.camera_id = self._get_camera_id()
         self.embedding_cache.refresh()
+        self.stream_client = StreamClient(self.camera_id)
 
     def _get_camera_id(self):
         """Get or create camera in database."""
@@ -459,66 +514,32 @@ class CameraProcessor:
                         2,
                     )
 
-                # Save annotated frame for live stream endpoint
-                # Write to temp file and rename to avoid Windows file sharing locks
-                try:
-                    from config.URLs import STORAGE_PATH
-                    temp_path = os.path.join(STORAGE_PATH, f"live_{self.camera_id}.tmp.jpg")
-                    live_path = os.path.join(STORAGE_PATH, f"live_{self.camera_id}.jpg")
-                    cv2.imwrite(temp_path, frame)
-                    if os.path.exists(live_path):
-                        try:
-                            os.remove(live_path)
-                        except OSError:
-                            pass
+                # Send annotated frame to backend via WebSocket feed
+                if not capture_thread.is_offline:
                     try:
-                        os.rename(temp_path, live_path)
-                    except OSError:
-                        pass
-                except Exception as ex:
-                    logger.error("Failed to save live frame image: %s", ex)
-
-                # Update camera live status file
-                try:
-                    from config.URLs import STORAGE_PATH
-                    import time
-                    status_path = os.path.join(STORAGE_PATH, f"status_{self.camera_id}.txt")
-                    status_str = "offline" if capture_thread.is_offline else "online"
-                    now_time = time.time()
-                    if (not hasattr(self, "_last_status_write") or 
-                            (now_time - self._last_status_write > 2.0) or 
-                            (getattr(self, "_last_status_val", None) != status_str)):
-                        with open(status_path, "w") as f:
-                            f.write(status_str)
-                        self._last_status_write = now_time
-                        self._last_status_val = status_str
-                except Exception as ex:
-                    logger.error("Failed to save live camera status file: %s", ex)
+                        ret, jpeg = cv2.imencode('.jpg', frame)
+                        if ret:
+                            self.stream_client.send_frame(jpeg.tobytes())
+                    except Exception as ex:
+                        logger.error("Failed to encode/send live frame image: %s", ex)
+                else:
+                    self.stream_client.close()
 
                 if window_created:
                     try:
                         display_frame = cv2.resize(frame, (DISPLAY_WIDTH, DISPLAY_HEIGHT))
                         cv2.imshow(window_name, display_frame)
+                        if cv2.waitKey(1) & 0xFF == ord("q"):
+                            logger.info("Stopping camera stream")
+                            break
                     except Exception as e:
                         logger.error("Failed to show window: %s", e)
                         window_created = False
 
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    logger.info("Stopping camera stream")
-                    break
-
         finally:
             capture_thread.stop()
             capture_thread.join(timeout=2)
-            
-            # Cleanly set status to offline on shutdown
-            try:
-                from config.URLs import STORAGE_PATH
-                status_path = os.path.join(STORAGE_PATH, f"status_{self.camera_id}.txt")
-                with open(status_path, "w") as f:
-                    f.write("offline")
-            except Exception:
-                pass
+            self.stream_client.close()
 
             if window_created:
                 try:

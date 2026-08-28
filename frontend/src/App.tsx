@@ -409,6 +409,8 @@ function OverviewView({ headers }: { headers: any }) {
     inactive_cameras: 0
   }
 
+  const currentMaxCamera = maximizedCamera ? cameras.find(c => c.id === maximizedCamera.id) || maximizedCamera : null
+
   return (
     <div>
       {/* KPI Stats Widgets */}
@@ -467,7 +469,7 @@ function OverviewView({ headers }: { headers: any }) {
         <div className="live-grid">
           {cameras.map(cam => (
             <div key={cam.id} className="camera-feed-card">
-              {cam.is_active ? (
+              {cam.is_active && cam.is_online ? (
                 // In a production app, the source is /cameras/{id}/stream. 
                 // To avoid loading caching issues, we append a timestamp.
                 <img
@@ -482,11 +484,13 @@ function OverviewView({ headers }: { headers: any }) {
                 />
               ) : null}
               
-              <div className="camera-feed-offline" style={{ display: cam.is_active ? 'none' : 'flex' }}>
+              <div className="camera-feed-offline" style={{ display: (cam.is_active && cam.is_online) ? 'none' : 'flex' }}>
                 <Camera size={40} color="var(--ink-muted)" />
-                <div style={{ fontWeight: 600 }}>Stream Disabled / Offline</div>
+                <div style={{ fontWeight: 600 }}>
+                  {!cam.is_active ? 'Stream Disabled / Offline' : 'Camera Offline'}
+                </div>
                 <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)' }}>
-                  Activate stream in Camera Settings
+                  {!cam.is_active ? 'Activate stream in Camera Settings' : 'Check camera connection'}
                 </div>
               </div>
 
@@ -600,28 +604,32 @@ function OverviewView({ headers }: { headers: any }) {
         </div>
       </div>
 
-      {maximizedCamera && (
+      {maximizedCamera && currentMaxCamera && (
         <div className="maximized-stream-overlay" onClick={() => setMaximizedCamera(null)}>
           <div className="maximized-stream-container" onClick={(e) => e.stopPropagation()}>
-            <img
-              src={`/cameras/${maximizedCamera.id}/stream?t=${refreshKey}`}
-              alt={maximizedCamera.camera_name}
-              onError={(e) => {
-                e.currentTarget.style.display = 'none'
-                const sibling = e.currentTarget.nextElementSibling as HTMLElement
-                if (sibling) {
-                  (sibling as HTMLElement).style.display = 'flex'
-                }
-              }}
-            />
-            <div className="camera-feed-offline" style={{ display: 'none' }}>
+            {currentMaxCamera.is_active && currentMaxCamera.is_online ? (
+              <img
+                src={`/cameras/${currentMaxCamera.id}/stream?t=${refreshKey}`}
+                alt={currentMaxCamera.camera_name}
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none'
+                  const sibling = e.currentTarget.nextElementSibling as HTMLElement
+                  if (sibling) {
+                    (sibling as HTMLElement).style.display = 'flex'
+                  }
+                }}
+              />
+            ) : null}
+            <div className="camera-feed-offline" style={{ display: (currentMaxCamera.is_active && currentMaxCamera.is_online) ? 'none' : 'flex' }}>
               <Camera size={64} color="var(--ink-muted)" />
-              <div style={{ fontWeight: 600, fontSize: '18px' }}>Stream Disabled / Offline</div>
+              <div style={{ fontWeight: 600, fontSize: '18px' }}>
+                {!currentMaxCamera.is_active ? 'Stream Disabled / Offline' : 'Camera Offline'}
+              </div>
             </div>
 
             <div className="maximized-stream-header">
               <div className="maximized-stream-title">
-                {maximizedCamera.camera_name} — {maximizedCamera.location}
+                {currentMaxCamera.camera_name} — {currentMaxCamera.location}
               </div>
               <button className="maximized-stream-close" onClick={() => setMaximizedCamera(null)}>
                 <Minimize2 size={14} /> Exit Fullscreen

@@ -4,29 +4,71 @@ Camera management API endpoints.
 Manage camera configurations, status, and stream monitoring.
 """
 
-from fastapi import APIRouter, HTTPException
+import asyncio
+import time
+from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.orm import Session
 
 from backend.database.session import SessionLocal
 from backend.database.models import CameraStream
 
 
-def check_camera_online(camera_id: int) -> bool:
-    import os
-    import time
-    from config.URLs import STORAGE_PATH
-    status_path = os.path.join(STORAGE_PATH, f"status_{camera_id}.txt")
-    if os.path.exists(status_path):
+class StreamManager:
+    def __init__(self):
+        self.active_connections = {}  # camera_id -> WebSocket
+        self.latest_frames = {}       # camera_id -> bytes
+        # Events are created lazily inside async context to bind to the running loop
+        self._event_queues = {}       # camera_id -> asyncio.Queue of frame bytes
+
+    def _get_queue(self, camera_id: int) -> asyncio.Queue:
+        if camera_id not in self._event_queues:
+            # maxsize=1 so only the latest frame is queued; old frames are dropped
+            self._event_queues[camera_id] = asyncio.Queue(maxsize=1)
+        return self._event_queues[camera_id]
+
+    async def update_frame(self, camera_id: int, frame_bytes: bytes):
+        self.latest_frames[camera_id] = frame_bytes
+        q = self._get_queue(camera_id)
+        # Drop the old queued frame if the consumer hasn't consumed it yet
+        if q.full():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
         try:
-            mtime = os.path.getmtime(status_path)
-            # If updated in the last 10 seconds
-            if time.time() - mtime < 10:
-                with open(status_path, "r") as f:
-                    status = f.read().strip()
-                return status == "online"
-        except Exception:
+            q.put_nowait(frame_bytes)
+        except asyncio.QueueFull:
             pass
-    return False
+
+    def register_feed(self, camera_id: int, websocket: WebSocket):
+        self.active_connections[camera_id] = websocket
+
+    def unregister_feed(self, camera_id: int):
+        if camera_id in self.active_connections:
+            del self.active_connections[camera_id]
+        if camera_id in self.latest_frames:
+            del self.latest_frames[camera_id]
+        # Unblock any waiting consumer by sending a sentinel None
+        q = self._get_queue(camera_id)
+        if q.full():
+            try:
+                q.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        try:
+            q.put_nowait(None)
+        except asyncio.QueueFull:
+            pass
+
+    def is_online(self, camera_id: int) -> bool:
+        return camera_id in self.active_connections
+
+
+stream_manager = StreamManager()
+
+
+def check_camera_online(camera_id: int) -> bool:
+    return stream_manager.is_online(camera_id)
 
 
 router = APIRouter(
@@ -213,13 +255,11 @@ async def toggle_camera(camera_id: int, active: bool):
         db.close()
 
 
-import asyncio
-import os
 from fastapi.responses import StreamingResponse
 
 @router.get("/{camera_id}/stream")
 async def get_camera_stream(camera_id: int):
-    """Serve a live MJPEG stream for a camera from its latest saved frame."""
+    """Serve a live MJPEG stream for a camera from its in-memory frames."""
     db = SessionLocal()
     try:
         camera = db.query(CameraStream).filter(CameraStream.id == camera_id).first()
@@ -231,10 +271,7 @@ async def get_camera_stream(camera_id: int):
         db.close()
 
     async def frame_generator():
-        import time
-        from config.URLs import STORAGE_PATH
-        live_path = os.path.join(STORAGE_PATH, f"live_{camera_id}.jpg")
-        
+        q = stream_manager._get_queue(camera_id)
         last_active_check = 0.0
         is_camera_active = True
         
@@ -254,52 +291,25 @@ async def get_camera_stream(camera_id: int):
             
             if not is_camera_active:
                 break
+            
+            if not check_camera_online(camera_id):
+                # Camera is offline, stop streaming so frontend catches the failure
+                break
                 
-            frame_bytes = None
-            if check_camera_online(camera_id) and os.path.exists(live_path):
-                try:
-                    with open(live_path, "rb") as f:
-                        frame_bytes = f.read()
-                except Exception:
-                    pass
-            else:
-                try:
-                    import cv2
-                    import numpy as np
-                    
-                    # Create a dark placeholder image
-                    img = np.zeros((360, 640, 3), dtype=np.uint8)
-                    cv2.rectangle(img, (0, 0), (640, 360), (22, 23, 29), -1)
-                    
-                    text = "Camera offline"
-                    font = cv2.FONT_HERSHEY_SIMPLEX
-                    font_scale = 0.8
-                    thickness = 2
-                    text_size = cv2.getTextSize(text, font, font_scale, thickness)[0]
-                    text_x = (640 - text_size[0]) // 2
-                    text_y = (360 + text_size[1]) // 2
-                    
-                    cv2.putText(
-                        img,
-                        text,
-                        (text_x, text_y),
-                        font,
-                        font_scale,
-                        (80, 80, 240),
-                        thickness,
-                        cv2.LINE_AA
-                    )
-                    
-                    _, jpeg = cv2.imencode('.jpg', img)
-                    frame_bytes = jpeg.tobytes()
-                except Exception:
-                    pass
+            try:
+                # Block until a new frame is available (or timeout)
+                frame_bytes = await asyncio.wait_for(q.get(), timeout=2.0)
+            except asyncio.TimeoutError:
+                # No frame received yet — camera may be starting up, keep waiting
+                continue
+            
+            if frame_bytes is None:
+                # Sentinel value signals camera disconnected
+                break
             
             if frame_bytes:
                 yield (b'--frame\r\n'
                        b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
-            
-            await asyncio.sleep(0.1)  # ~10 FPS limit
 
     return StreamingResponse(
         frame_generator(),
@@ -310,6 +320,24 @@ async def get_camera_stream(camera_id: int):
             "Expires": "0"
         }
     )
+
+
+@router.websocket("/{camera_id}/feed")
+async def camera_feed_websocket(websocket: WebSocket, camera_id: int):
+    """WebSocket endpoint for receiving camera frames from the vision process."""
+    await websocket.accept()
+    stream_manager.register_feed(camera_id, websocket)
+    try:
+        while True:
+            # Receive binary frame data
+            data = await websocket.receive_bytes()
+            await stream_manager.update_frame(camera_id, data)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        stream_manager.unregister_feed(camera_id)
 
 
 from pydantic import BaseModel

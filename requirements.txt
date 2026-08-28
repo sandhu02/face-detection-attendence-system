@@ -10,7 +10,7 @@ psycopg2-binary
 pgvector
 
 # Computer Vision
-opencv-python
+opencv-python-headless
 numpy
 
 # Face Recognition
@@ -23,6 +23,7 @@ motpy
 # Utilities
 python-dotenv
 python-multipart
+websocket-client
 
 # Optional: For GPU acceleration
 # onnxruntime-gpu      # for linux and nivida GPU

@@ -17,8 +17,8 @@ while True:
 
     cv2.imshow("Tiandy Camera", frame)
 
-    if cv2.waitKey(1) & 0xFF == ord("q"):
-        break
+    # if cv2.waitKey(1) & 0xFF == ord("q"):
+    #     break
 
 cap.release()
 cv2.destroyAllWindows()
