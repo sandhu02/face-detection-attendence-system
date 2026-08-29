@@ -15,7 +15,7 @@ numpy
 
 # Face Recognition
 insightface
-# onnxruntime    # on linux without GPU
+onnxruntime    # on linux without GPU
 
 # Object Tracking
 motpy
@@ -27,4 +27,4 @@ websocket-client
 
 # Optional: For GPU acceleration
 # onnxruntime-gpu      # for linux and nivida GPU
-onnxruntime-directml  # for windows and integrated graphics
+# onnxruntime-directml  # for windows and integrated graphics

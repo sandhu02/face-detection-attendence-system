@@ -274,6 +274,7 @@ async def get_camera_stream(camera_id: int):
         q = stream_manager._get_queue(camera_id)
         last_active_check = 0.0
         is_camera_active = True
+        offline_start_time = None
         
         while True:
             # Periodically verify that the camera is still active in the database
@@ -293,19 +294,27 @@ async def get_camera_stream(camera_id: int):
                 break
             
             if not check_camera_online(camera_id):
-                # Camera is offline, stop streaming so frontend catches the failure
-                break
+                if offline_start_time is None:
+                    offline_start_time = now
+                elif now - offline_start_time > 5.0:
+                    break
+            else:
+                offline_start_time = None
                 
             try:
                 # Block until a new frame is available (or timeout)
-                frame_bytes = await asyncio.wait_for(q.get(), timeout=2.0)
+                frame_bytes = await asyncio.wait_for(q.get(), timeout=1.0)
             except asyncio.TimeoutError:
-                # No frame received yet — camera may be starting up, keep waiting
                 continue
             
             if frame_bytes is None:
-                # Sentinel value signals camera disconnected
-                break
+                # Sentinel value signaling feed unregister (temporary WS reconnect)
+                if not check_camera_online(camera_id):
+                    if offline_start_time is None:
+                        offline_start_time = now
+                    elif now - offline_start_time > 5.0:
+                        break
+                continue
             
             if frame_bytes:
                 yield (b'--frame\r\n'

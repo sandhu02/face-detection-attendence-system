@@ -61,6 +61,7 @@ class StreamClient:
         self.ws = None
         self.connected = False
         self.lock = threading.Lock()
+        self.last_reconnect_attempt = 0.0
         
         # Read backend host and port from config
         from config.URLs import API_HOST, API_PORT
@@ -72,8 +73,18 @@ class StreamClient:
         with self.lock:
             if self.connected:
                 return True
+            import time
+            now = time.time()
+            if now - self.last_reconnect_attempt < 1.0:
+                return False
+            self.last_reconnect_attempt = now
             try:
-                self.ws = websocket.create_connection(self.ws_url, timeout=2.0)
+                self.ws = websocket.create_connection(
+                    self.ws_url,
+                    timeout=2.0,
+                    ping_interval=10,
+                    ping_timeout=5,
+                )
                 self.connected = True
                 logger.info("Connected frame stream to backend for camera ID %s", self.camera_id)
                 return True
