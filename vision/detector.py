@@ -6,6 +6,7 @@ Optimized for CPU inference via smaller detection size and optional frame downsc
 """
 
 import os
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
@@ -19,6 +20,11 @@ from config.URLs import (
     ONNX_NUM_THREADS,
     USE_GPU,
 )
+
+
+# Global lock: ONNX Runtime native C++ inference is not thread-safe.
+# Concurrent calls from multiple camera threads cause SIGSEGV on Linux.
+_onnx_inference_lock = threading.Lock()
 
 
 class FaceDetector:
@@ -109,7 +115,8 @@ class FaceDetector:
         inference_frame = self._prepare_frame(frame)
 
         try:
-            faces = self.app.get(inference_frame)
+            with _onnx_inference_lock:
+                faces = self.app.get(inference_frame)
         except Exception as e:
             print(f"Error during face detection: {e}")
             return []

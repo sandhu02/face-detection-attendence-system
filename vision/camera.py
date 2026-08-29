@@ -4,13 +4,22 @@ Shows enrolled people names and logs observations to the database.
 """
 
 import os
+
+# ── Must be set BEFORE any native library (ONNX Runtime, OpenBLAS, InsightFace)
+# is imported. Prevents OpenMP from spawning its own thread pool inside a Python
+# threading context, which causes SIGSEGV on Linux with ONNX Runtime ≥ 1.16.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
+os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
 import queue
 import threading
 import cv2
 import logging
 import numpy as np
 import websocket
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional, Union
 from dotenv import load_dotenv
 from pathlib import Path
@@ -243,7 +252,7 @@ class CameraProcessor:
     def _should_log_observation(self, person_db_id: Optional[int], is_unknown: bool) -> bool:
         """Rate-limit observation inserts to avoid flooding the database."""
         key: Union[int, str] = person_db_id if person_db_id is not None else "unknown"
-        now = datetime.utcnow()
+        now = datetime.now(timezone.utc)
         last_logged = self._observation_cooldown.get(key)
 
         if last_logged and (now - last_logged) < timedelta(
@@ -273,7 +282,7 @@ class CameraProcessor:
                 confidence=confidence,
                 quality_score=quality_score,
                 is_unknown=is_unknown,
-                observed_at=datetime.utcnow(),
+                observed_at=datetime.now(timezone.utc),
             )
             db.add(observation)
             db.commit()
@@ -298,7 +307,7 @@ class CameraProcessor:
             # 2. Automatically log attendance if this is a recognized person
             if not is_unknown and person_db_id is not None:
                 from backend.database.models import Attendance
-                today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+                today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
                 today_end = today_start + timedelta(days=1)
                 
                 existing = db.query(Attendance).filter(
