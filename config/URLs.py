@@ -44,7 +44,7 @@ MIN_FACE_CONFIDENCE = float(os.getenv("MIN_FACE_CONFIDENCE", "0.5"))
 MIN_FACE_SIZE = int(os.getenv("MIN_FACE_SIZE", "50"))
 
 # Performance Configuration
-FRAME_SKIP_INTERVAL = max(1, int(os.getenv("FRAME_SKIP_INTERVAL", "1")))
+FRAME_SKIP_INTERVAL = max(1, int(os.getenv("FRAME_SKIP_INTERVAL", "3")))
 EMBEDDING_CACHE_TTL_SECONDS = int(os.getenv("EMBEDDING_CACHE_TTL_SECONDS", "300"))
 OBSERVATION_COOLDOWN_SECONDS = int(os.getenv("OBSERVATION_COOLDOWN_SECONDS", "60"))
 DISPLAY_WIDTH = int(os.getenv("DISPLAY_WIDTH", "1280"))

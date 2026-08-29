@@ -390,26 +390,15 @@ async def resolve_unknown_face(observation_id: int, req: ResolveUnknownRequest):
 
 @router.delete("/discard/{observation_id}")
 async def discard_unknown_face(observation_id: int):
-    """Discard an unknown face observation by deleting it and its snapshot on disk."""
+    """Discard an unknown face observation by deleting it from the database."""
     db = SessionLocal()
     try:
         # Find observation
         obs = db.query(Observation).filter(Observation.id == observation_id).first()
         if not obs:
             raise HTTPException(status_code=404, detail="Observation not found")
-            
-        # Delete snapshot from disk if it exists
-        if obs.snapshot_path:
-            import os
-            # snapshot_path is like "/storage/unknown/obs_x.jpg", clean up leading slash
-            relative_path = obs.snapshot_path.lstrip("/")
-            if os.path.exists(relative_path):
-                try:
-                    os.remove(relative_path)
-                except Exception as ex:
-                    print(f"Error removing snapshot image {relative_path}: {ex}")
-                    
-        # Delete the observation record
+
+        # Delete the observation record (snapshot is inline base64, no file cleanup needed)
         db.delete(obs)
         db.commit()
         return {"success": True, "message": "Unknown face observation discarded successfully"}

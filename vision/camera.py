@@ -13,14 +13,17 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 os.environ.setdefault("VECLIB_MAXIMUM_THREADS", "1")
 os.environ.setdefault("NUMEXPR_NUM_THREADS", "1")
+import base64
 import queue
 import threading
+import time
 import cv2
 import logging
 import numpy as np
 import websocket
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Optional, Union
+from typing import Dict, Optional, Union, Set, Tuple
+from concurrent.futures import ThreadPoolExecutor
 from dotenv import load_dotenv
 from pathlib import Path
 
@@ -55,67 +58,113 @@ os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
 
 
 class StreamClient:
-    """Manages raw frame WebSocket connection to the backend server with automatic reconnects."""
+    """Manages raw frame WebSocket connection to the backend server.
+
+    Uses a dedicated background thread with WebSocketApp so that Uvicorn's
+    ping/pong keepalive frames are handled automatically.  Frames are queued
+    and sent from that thread, so the camera processing loop is never blocked
+    by network I/O or reconnection attempts.
+    """
+
     def __init__(self, camera_id: int):
         self.camera_id = camera_id
-        self.ws = None
-        self.connected = False
-        self.lock = threading.Lock()
-        self.last_reconnect_attempt = 0.0
-        
+        self._frame_queue: queue.Queue = queue.Queue(maxsize=2)
+        self._stop_event = threading.Event()
+        self._connected = False
+
         # Read backend host and port from config
         from config.URLs import API_HOST, API_PORT
         # Handle 0.0.0.0 bind address: connect to localhost (127.0.0.1) instead
         host = "127.0.0.1" if API_HOST == "0.0.0.0" else API_HOST
         self.ws_url = f"ws://{host}:{API_PORT}/cameras/{camera_id}/feed"
-        
-    def connect(self):
-        with self.lock:
-            if self.connected:
-                return True
-            import time
-            now = time.time()
-            if now - self.last_reconnect_attempt < 1.0:
-                return False
-            self.last_reconnect_attempt = now
-            try:
-                self.ws = websocket.create_connection(
-                    self.ws_url,
-                    timeout=2.0,
-                    ping_interval=10,
-                    ping_timeout=5,
-                )
-                self.connected = True
-                logger.info("Connected frame stream to backend for camera ID %s", self.camera_id)
-                return True
-            except Exception as e:
-                self.connected = False
-                logger.debug("Failed to connect to backend stream: %s", e)
-                return False
+
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    # ── public API (called from the camera processing thread) ────────────
 
     def send_frame(self, frame_bytes: bytes):
-        if not self.connected:
-            self.connect()
-        if self.connected:
+        """Queue a frame for sending.  Never blocks the caller."""
+        try:
+            self._frame_queue.put_nowait(frame_bytes)
+        except queue.Full:
+            # Drop the oldest frame so we always have the latest
             try:
-                self.ws.send_binary(frame_bytes)
-            except Exception as e:
-                self.connected = False
-                logger.warning("Disconnected from backend stream: %s", e)
-                try:
-                    self.ws.close()
-                except Exception:
-                    pass
+                self._frame_queue.get_nowait()
+            except queue.Empty:
+                pass
+            try:
+                self._frame_queue.put_nowait(frame_bytes)
+            except queue.Full:
+                pass
 
     def close(self):
-        with self.lock:
-            if self.ws:
-                try:
-                    self.ws.close()
-                except Exception:
-                    pass
-                self.connected = False
-                self.ws = None
+        """Signal the sender thread to shut down."""
+        self._stop_event.set()
+
+    # ── background sender thread ─────────────────────────────────────────
+
+    def _run(self):
+        """Connect, send queued frames, reconnect on failure."""
+        while not self._stop_event.is_set():
+            ws = None
+            try:
+                ws = websocket.create_connection(
+                    self.ws_url,
+                    timeout=3.0,
+                    # enable_multithread lets send() and recv() happen from
+                    # different threads; the websocket-client library will
+                    # automatically respond to PING frames when we call recv().
+                    enable_multithread=True,
+                )
+                self._connected = True
+                logger.info(
+                    "Connected frame stream to backend for camera ID %s",
+                    self.camera_id,
+                )
+
+                # Start a small helper that keeps reading control frames
+                # (PING → auto-PONG) so Uvicorn doesn't time us out.
+                ping_stop = threading.Event()
+                ping_thread = threading.Thread(
+                    target=self._recv_loop, args=(ws, ping_stop), daemon=True
+                )
+                ping_thread.start()
+
+                while not self._stop_event.is_set():
+                    try:
+                        frame = self._frame_queue.get(timeout=0.5)
+                    except queue.Empty:
+                        continue
+                    ws.send_binary(frame)
+
+            except Exception as e:
+                if self._connected:
+                    logger.warning("Disconnected from backend stream: %s", e)
+                    self._connected = False
+            finally:
+                ping_stop_ref = locals().get("ping_stop")
+                if ping_stop_ref:
+                    ping_stop_ref.set()
+                if ws:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+                self._connected = False
+
+            # Back off before reconnecting (unless we're shutting down)
+            if not self._stop_event.is_set():
+                self._stop_event.wait(timeout=1.0)
+
+    @staticmethod
+    def _recv_loop(ws, stop_event: threading.Event):
+        """Read from the WebSocket so that PING frames get answered with PONG."""
+        while not stop_event.is_set():
+            try:
+                ws.recv()
+            except Exception:
+                break
 
 
 class FrameCaptureThread(threading.Thread):
@@ -146,8 +195,6 @@ class FrameCaptureThread(threading.Thread):
 
     def run(self):
         """Continuously read frames or generate offline placeholder frames."""
-        import time
-        
         sim_width, sim_height = 640, 480
         
         while not self.stop_event.is_set():
@@ -217,17 +264,19 @@ class CameraProcessor:
 
         self.detector = FaceDetector(use_gpu=USE_GPU)
         self.quality_assessor = FaceQualityAssessor(min_face_size=MIN_FACE_SIZE)
-        self.tracker = FaceTracker()
+        self.tracker = FaceTracker(min_hits=1)
         self.embedding_cache = embedding_cache
 
         self.frame_count = 0
-        self.processed_count = 0
-        self.detection_count = 0
-        self.recognition_count = 0
 
         # Dedup observation logging: person_db_id -> last logged time
         self._observation_cooldown: Dict[Union[int, str], datetime] = {}
         self._observation_cooldown_seconds = OBSERVATION_COOLDOWN_SECONDS
+
+        # Thread pool executor for offloading database logging & snapshot encoding
+        self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="obs_logger")
+        # In-memory attendance cache: (person_db_id, today_date_str)
+        self._attendance_logged_today: Set[Tuple[int, str]] = set()
 
         self.camera_id = self._get_camera_id()
         self.embedding_cache.refresh()
@@ -283,7 +332,7 @@ class CameraProcessor:
         face_crop=None,
         is_unknown=False,
     ):
-        """Log face observation to database, save face crop, and record attendance."""
+        """Log face observation to database, save face crop as base64, and record attendance."""
         db = SessionLocal()
         try:
             observation = Observation(
@@ -299,46 +348,49 @@ class CameraProcessor:
             db.commit()
             db.refresh(observation)
 
-            # 1. Save face crop if available
+            # Save face crop as base64 data URI in snapshot_path
             if face_crop is not None and face_crop.size > 0:
                 try:
-                    from config.URLs import STORAGE_PATH, UNKNOWN_SNAPSHOT_PATH, OBSERVATION_SNAPSHOT_PATH
-                    folder = UNKNOWN_SNAPSHOT_PATH if is_unknown else OBSERVATION_SNAPSHOT_PATH
-                    os.makedirs(folder, exist_ok=True)
-                    snapshot_filename = f"obs_{observation.id}.jpg"
-                    full_path = os.path.join(folder, snapshot_filename)
-                    cv2.imwrite(full_path, face_crop)
-                    
-                    folder_name = "unknown" if is_unknown else "observations"
-                    observation.snapshot_path = f"/storage/{folder_name}/{snapshot_filename}"
-                    db.commit()
+                    ret, jpeg_buf = cv2.imencode('.jpg', face_crop, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                    if ret:
+                        b64 = base64.b64encode(jpeg_buf.tobytes()).decode('ascii')
+                        observation.snapshot_path = f"data:image/jpeg;base64,{b64}"
+                        db.commit()
                 except Exception as ex:
-                    logger.error("Failed to save observation snapshot image: %s", ex)
+                    db.rollback()
+                    logger.error("Failed to encode observation snapshot: %s", ex)
 
-            # 2. Automatically log attendance if this is a recognized person
+            # Automatically log attendance if this is a recognized person
             if not is_unknown and person_db_id is not None:
-                from backend.database.models import Attendance
-                today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-                today_end = today_start + timedelta(days=1)
-                
-                existing = db.query(Attendance).filter(
-                    Attendance.person_id == person_db_id,
-                    Attendance.first_entry_time >= today_start,
-                    Attendance.first_entry_time < today_end,
-                ).first()
-                
-                if not existing:
-                    attendance = Attendance(
-                        person_id=person_db_id,
-                        camera_id=self.camera_id,
-                        first_observation_id=observation.id,
-                        first_entry_time=observation.observed_at,
-                        is_confirmed=True,
-                        notes="Automatically recorded by camera vision engine."
-                    )
-                    db.add(attendance)
-                    db.commit()
-                    logger.info("Automatically logged today's attendance for person DB ID %s", person_db_id)
+                today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+                cache_key = (person_db_id, today_str)
+
+                # Skip DB query if attendance for today was already cached
+                if cache_key not in self._attendance_logged_today:
+                    from backend.database.models import Attendance
+                    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+                    today_end = today_start + timedelta(days=1)
+                    
+                    existing = db.query(Attendance).filter(
+                        Attendance.person_id == person_db_id,
+                        Attendance.first_entry_time >= today_start,
+                        Attendance.first_entry_time < today_end,
+                    ).first()
+                    
+                    if not existing:
+                        attendance = Attendance(
+                            person_id=person_db_id,
+                            camera_id=self.camera_id,
+                            first_observation_id=observation.id,
+                            first_entry_time=observation.observed_at,
+                            is_confirmed=True,
+                            notes="Automatically recorded by camera vision engine."
+                        )
+                        db.add(attendance)
+                        db.commit()
+                        logger.info("Automatically logged today's attendance for person DB ID %s", person_db_id)
+
+                    self._attendance_logged_today.add(cache_key)
         except Exception as e:
             logger.error("Failed to log observation or attendance: %s", e)
         finally:
@@ -383,7 +435,6 @@ class CameraProcessor:
             )
 
             if result["is_recognized"]:
-                self.recognition_count += 1
                 logger.info(
                     "Recognized %s (confidence: %.3f)",
                     result["name"],
@@ -403,11 +454,13 @@ class CameraProcessor:
                         x1, y1 = max(0, x1), max(0, y1)
                         x2, y2 = min(w, x2), min(h, y2)
                         if x2 > x1 and y2 > y1:
-                            face_crop = frame[y1:y2, x1:x2]
+                            face_crop = frame[y1:y2, x1:x2].copy()
                     except Exception as e:
                         logger.error("Failed to crop face: %s", e)
 
-                self.log_observation(
+                # Offload DB logging to thread pool so video stream loop is never blocked
+                self._executor.submit(
+                    self.log_observation,
                     embedding=track.embedding,
                     person_db_id=result.get("person_db_id"),
                     confidence=result["confidence"],
@@ -415,8 +468,6 @@ class CameraProcessor:
                     face_crop=face_crop,
                     is_unknown=not result["is_recognized"],
                 )
-
-        self.detection_count += len(good_faces)
 
     def _draw_tracks(self, frame):
         """Draw bounding boxes and labels from current tracker state."""
@@ -467,7 +518,6 @@ class CameraProcessor:
                 logger.info("Could not create window for %s (running headless): %s", self.camera_name, e)
 
         try:
-            import time
             while True:
                 # Check database status periodically (every 5 seconds) to see if camera is deactivated
                 now_time = time.time()
@@ -498,7 +548,6 @@ class CameraProcessor:
                     run_detection = self.frame_count % FRAME_SKIP_INTERVAL == 0
 
                     if run_detection:
-                        self.processed_count += 1
                         detections = self.detector.detect(frame)
                         detections = self.detector.filter_by_confidence(
                             detections,
@@ -519,20 +568,6 @@ class CameraProcessor:
                         self._process_detections(frame, good_faces)
 
                     self._draw_tracks(frame)
-
-                    stats_text = (
-                        f"Frames: {self.frame_count} | Processed: {self.processed_count} "
-                        f"| Detections: {self.detection_count} | Recognized: {self.recognition_count}"
-                    )
-                    cv2.putText(
-                        frame,
-                        stats_text,
-                        (10, 30),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.7,
-                        (255, 255, 255),
-                        2,
-                    )
 
                 # Send annotated frame to backend via WebSocket feed
                 if not capture_thread.is_offline:
@@ -560,19 +595,17 @@ class CameraProcessor:
             capture_thread.stop()
             capture_thread.join(timeout=2)
             self.stream_client.close()
+            try:
+                self._executor.shutdown(wait=False)
+            except Exception:
+                pass
 
             if window_created:
                 try:
                     cv2.destroyWindow(window_name)
                 except Exception:
                     pass
-            logger.info(
-                "Summary - Frames: %d, Processed: %d, Detections: %d, Recognized: %d",
-                self.frame_count,
-                self.processed_count,
-                self.detection_count,
-                self.recognition_count,
-            )
+            logger.info("Finished camera stream processing for %s", self.camera_name)
         return True
 
 
@@ -581,7 +614,6 @@ import threading
 if __name__ == "__main__":
     from backend.database.session import SessionLocal
     from backend.database.models import CameraStream
-    import time
 
     active_processors = {}  # camera_id -> (thread, processor)
     logger.info("Starting camera processing service...")

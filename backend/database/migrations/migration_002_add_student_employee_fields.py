@@ -41,9 +41,9 @@ def migrate():
                 try:
                     conn.execute(text(f"ALTER TABLE persons ADD COLUMN {col_name} {col_type};"))
                     conn.commit()
-                    print(f"✓ Column '{col_name}' added successfully")
+                    print(f"[OK] Column '{col_name}' added successfully")
                 except Exception as e:
-                    print(f"✗ Failed to add column '{col_name}': {e}")
+                    print(f"[FAIL] Failed to add column '{col_name}': {e}")
             else:
                 print(f"Column '{col_name}' already exists.")
                 

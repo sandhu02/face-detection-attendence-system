@@ -1,95 +1,192 @@
+#!/usr/bin/env python3
 """
-Initialize project directories and configuration.
+Initialize project virtual environment, env configuration, directories, and database migrations.
 
-This module ensures all necessary directories and configurations are in place.
+This script ensures all environment variables, virtual environments, storage directories,
+and database tables/migrations are up to date.
 """
 
 import os
 import sys
+import subprocess
+import shutil
 from pathlib import Path
-from dotenv import load_dotenv
 
-# Load environment variables from .env file (check root and backend/)
-root_dir = Path(__file__).resolve().parent
-load_dotenv(dotenv_path=root_dir / ".env")
-load_dotenv(dotenv_path=root_dir / "backend" / ".env")
+ROOT_DIR = Path(__file__).resolve().parent
 
-from config.URLs import (
-    STORAGE_PATH,
-    ENROLLMENT_PHOTO_PATH,
-    UNKNOWN_SNAPSHOT_PATH,
-    OBSERVATION_SNAPSHOT_PATH,
-    LOG_FILE,
-)
+
+def init_env_file():
+    """Copy .env.example to .env if .env does not exist."""
+    env_path = ROOT_DIR / ".env"
+    env_example = ROOT_DIR / ".env.example"
+
+    if not env_path.exists():
+        if env_example.exists():
+            shutil.copy(env_example, env_path)
+            print("[OK] Created .env file from .env.example")
+        else:
+            print("[WARN] .env.example not found. Please create .env manually.")
+    else:
+        print("[OK] .env file exists")
+
+
+def init_virtualenv():
+    """Ensure virtual environment exists and install dependencies if missing."""
+    venv_dir = ROOT_DIR / ".venv"
+    alt_venv_dir = ROOT_DIR / "venv"
+
+    if not venv_dir.exists() and not alt_venv_dir.exists():
+        print("[SETUP] Virtual environment not found. Creating .venv...")
+        import venv
+        venv.create(venv_dir, with_pip=True)
+        print("[OK] Virtual environment created at .venv")
+
+        # Install requirements
+        req_file = ROOT_DIR / "requirements.txt"
+        if req_file.exists():
+            print("[SETUP] Installing dependencies from requirements.txt...")
+            pip_bin = (
+                venv_dir / ("Scripts" if sys.platform == "win32" else "bin") / "pip"
+            )
+            subprocess.run([str(pip_bin), "install", "-r", str(req_file)], check=True)
+            print("[OK] Dependencies installed successfully")
+    else:
+        active_venv = venv_dir if venv_dir.exists() else alt_venv_dir
+        print(f"[OK] Virtual environment exists ({active_venv.name})")
 
 
 def init_directories():
     """Create all necessary storage directories."""
-    
-    directories = [
-        STORAGE_PATH,
-        ENROLLMENT_PHOTO_PATH,
-        UNKNOWN_SNAPSHOT_PATH,
-        OBSERVATION_SNAPSHOT_PATH,
-        os.path.dirname(LOG_FILE),
-    ]
-    
-    for directory in directories:
-        if directory:  # Skip if empty
-            Path(directory).mkdir(parents=True, exist_ok=True)
-            print(f"✓ Directory ready: {directory}")
+    from dotenv import load_dotenv
+    load_dotenv(dotenv_path=ROOT_DIR / ".env")
+
+    try:
+        from config.URLs import (
+            STORAGE_PATH,
+            ENROLLMENT_PHOTO_PATH,
+            UNKNOWN_SNAPSHOT_PATH,
+            OBSERVATION_SNAPSHOT_PATH,
+            LOG_FILE,
+        )
+
+        directories = [
+            STORAGE_PATH,
+            ENROLLMENT_PHOTO_PATH,
+            UNKNOWN_SNAPSHOT_PATH,
+            OBSERVATION_SNAPSHOT_PATH,
+            os.path.dirname(LOG_FILE) if LOG_FILE else None,
+        ]
+
+        for directory in directories:
+            if directory:
+                Path(directory).mkdir(parents=True, exist_ok=True)
+                print(f"[OK] Directory ready: {directory}")
+    except Exception as e:
+        print(f"[WARN] Could not initialize directories: {e}")
 
 
 def init_database():
-    """Initialize database tables (without migrations for now)."""
+    """Initialize database, enable vector extension, and run all schema migrations."""
+    from dotenv import load_dotenv
+    load_dotenv(dotenv_path=ROOT_DIR / ".env")
+
     try:
         from backend.database.session import engine
         from backend.database.models import Base
-        
+        from sqlalchemy import text
+
+        # 1. Enable pgvector extension if PostgreSQL is active
+        with engine.connect() as conn:
+            try:
+                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+                conn.commit()
+                print("[OK] pgvector extension enabled")
+            except Exception as ve:
+                print(f"[INFO] Note on pgvector extension: {ve}")
+
+        # 2. Create base tables
         Base.metadata.create_all(bind=engine)
-        print("✓ Database tables created")
-        
-        # Run schema migration script
+        print("[OK] Base database tables verified/created")
+
+        # 3. Migration 002: Add Student & Employee fields
         try:
-            from backend.database.migrations.migration_002_add_student_employee_fields import migrate
-            migrate()
+            from backend.database.migrations.migration_002_add_student_employee_fields import (
+                migrate as migrate_student_employee,
+            )
+            migrate_student_employee()
         except Exception as me:
-            print(f"⚠ Warning: Could not run schema migrations: {me}")
+            print(f"[INFO] Note on Migration 002: {me}")
+
+        # 4. Migration: Alter observations.snapshot_path to TEXT
+        try:
+            with engine.connect() as conn:
+                conn.execute(text("ALTER TABLE observations ALTER COLUMN snapshot_path TYPE TEXT;"))
+                conn.commit()
+                print("[OK] Observations snapshot_path column migrated to TEXT")
+        except Exception as me:
+            print(f"[INFO] Note on snapshot_path migration: {me}")
+
     except Exception as e:
-        print(f"⚠ Warning: Could not initialize database: {e}")
-        print("  Ensure PostgreSQL is running and DATABASE_URL is configured")
+        print(f"[WARN] Could not initialize database: {e}")
+        print("  Ensure PostgreSQL is running (e.g. docker compose up -d) and DATABASE_URL is configured")
 
 
 def init_config():
     """Print configuration summary."""
     try:
         from config.URLs import (
-            DATABASE_URL, API_HOST, API_PORT, 
-            RECOGNITION_THRESHOLD, MIN_ENROLLMENT_QUALITY,
-            CAMERA_CONFIGS
+            DATABASE_URL,
+            API_HOST,
+            API_PORT,
+            RECOGNITION_THRESHOLD,
+            MIN_ENROLLMENT_QUALITY,
+            CAMERA_CONFIGS,
         )
-        
-        print("\n=== Configuration ===")
-        print(f"Database: {DATABASE_URL.split('@')[0]}...@...")
-        print(f"API: {API_HOST}:{API_PORT}")
-        print(f"Recognition threshold: {RECOGNITION_THRESHOLD}")
-        print(f"Enrollment quality minimum: {MIN_ENROLLMENT_QUALITY}")
-        print(f"Camera configs: {len(CAMERA_CONFIGS)} camera(s)")
-        
+
+        print("\n=== Configuration Summary ===")
+        db_display = (
+            DATABASE_URL.split("@")[0] + "...@..."
+            if "@" in DATABASE_URL
+            else DATABASE_URL
+        )
+        print(f"Database URL : {db_display}")
+        print(f"API Server   : {API_HOST}:{API_PORT}")
+        print(f"Threshold    : {RECOGNITION_THRESHOLD}")
+        print(f"Min Quality  : {MIN_ENROLLMENT_QUALITY}")
+        print(f"Cameras      : {len(CAMERA_CONFIGS)} configured")
+
     except Exception as e:
-        print(f"⚠ Warning: Could not load config: {e}")
+        print(f"[WARN] Could not load config: {e}")
 
 
 def main():
     """Run all initialization steps."""
-    print("\n=== Initializing Attendance System ===\n")
-    
+    print("\n=========================================")
+    print("  Initializing Attendance System")
+    print("=========================================\n")
+
+    print("[1/5] Checking environment configuration (.env)...")
+    init_env_file()
+    print()
+
+    print("[2/5] Checking virtual environment & dependencies...")
+    init_virtualenv()
+    print()
+
+    print("[3/5] Initializing storage directories...")
     init_directories()
     print()
+
+    print("[4/5] Initializing database & running schema migrations...")
     init_database()
     print()
+
+    print("[5/5] Checking configuration...")
     init_config()
-    print("\n✓ Initialization complete!\n")
+
+    print("\n=========================================")
+    print("  [OK] System Initialization Complete!")
+    print("=========================================\n")
 
 
 if __name__ == "__main__":

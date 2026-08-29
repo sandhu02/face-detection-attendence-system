@@ -1,6 +1,7 @@
 # Environment variables
 .env
-.env.*
+.env.local
+!.env.example
 
 # Virtual environments
 .venv/
@@ -39,8 +40,13 @@ wheels/
 .DS_Store
 
 # Storage directories (generated at runtime)
-storage/
-logs/
+storage/*
+!storage/enrollment/
+!storage/observations/
+!storage/unknown/
+!storage/**/.gitkeep
+logs/*
+!logs/.gitkeep
 *.log
 
 # Database files
@@ -62,9 +68,4 @@ Thumbs.db
 *.key
 *.crt
 secrets.yaml
-credentials.json
-.env
-.env.local
-
-
-/docs
+credentials.json

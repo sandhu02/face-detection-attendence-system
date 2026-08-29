@@ -6,6 +6,14 @@ import base64
 from fastapi import APIRouter, HTTPException, Depends, Header
 from pydantic import BaseModel
 
+from dotenv import load_dotenv
+from pathlib import Path
+
+# Load environment variables
+auth_dir = Path(__file__).resolve().parent
+load_dotenv(dotenv_path=auth_dir.parent.parent / ".env")
+load_dotenv(dotenv_path=auth_dir.parent / ".env")
+
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]

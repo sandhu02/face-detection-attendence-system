@@ -17,7 +17,7 @@ from backend.api.auth import router as auth_router
 from backend.api.reports import router as reports_router
 from backend.database.models import Base
 from backend.database.session import engine
-from config.URLs import LOG_LEVEL, LOG_FILE, API_DEBUG
+from config.URLs import LOG_LEVEL, LOG_FILE, API_DEBUG, API_HOST, API_PORT
 
 # Setup logging
 log_dir = Path(LOG_FILE).parent
@@ -111,3 +111,14 @@ async def startup_event():
 async def shutdown_event():
     """Run on application shutdown."""
     logger.info("Shutting down Attendance System API")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "backend.main:app",
+        host=API_HOST,
+        port=API_PORT,
+        ws_ping_interval=None,   # Disable WebSocket ping — vision client handles keepalive
+        ws_ping_timeout=None,
+    )

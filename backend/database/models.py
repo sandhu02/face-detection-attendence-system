@@ -194,7 +194,7 @@ class Observation(Base):
     )
     
     snapshot_path = Column(
-        String(255),
+        Text,
         nullable=True
     )
     
