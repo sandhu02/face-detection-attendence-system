@@ -36,6 +36,13 @@ logger = logging.getLogger(__name__)
 
 # Initialize database
 try:
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        try:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+            conn.commit()
+        except Exception as ext_err:
+            logger.info("pgvector extension check note: %s", ext_err)
     Base.metadata.create_all(bind=engine)
     logger.info("Database tables created successfully")
 except Exception as e:
@@ -84,15 +91,19 @@ def root():
 @app.get("/health")
 def health_check():
     """Detailed health check."""
+    db_status = "healthy"
+    db = None
     try:
         from backend.database.session import SessionLocal
+        from sqlalchemy import text
         db = SessionLocal()
-        db.execute("SELECT 1")
-        db.close()
-        db_status = "healthy"
+        db.execute(text("SELECT 1"))
     except Exception as e:
         db_status = f"error: {str(e)}"
         logger.error(f"Database health check failed: {e}")
+    finally:
+        if db is not None:
+            db.close()
     
     return {
         "api": "healthy",

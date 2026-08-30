@@ -49,7 +49,6 @@ class FaceDetector:
         self.use_gpu = use_gpu
         self.det_size = det_size or (DETECTION_SIZE, DETECTION_SIZE)
         self.max_frame_width = max_frame_width
-        self._scale = 1.0
 
         # Limit ONNX Runtime CPU threads for predictable performance
         if not use_gpu:
@@ -71,32 +70,32 @@ class FaceDetector:
         ctx_id = 0 if use_gpu else -1
         self.app.prepare(ctx_id=ctx_id, det_size=self.det_size)
 
-    def _prepare_frame(self, frame: np.ndarray) -> np.ndarray:
-        """Downscale large frames to reduce CPU inference cost."""
+    def _prepare_frame(self, frame: np.ndarray) -> Tuple[np.ndarray, float]:
+        """Downscale large frames to reduce CPU inference cost. Returns (frame, scale)."""
         height, width = frame.shape[:2]
         if width <= self.max_frame_width:
-            self._scale = 1.0
-            return frame
+            return frame, 1.0
 
-        self._scale = self.max_frame_width / width
-        new_height = int(height * self._scale)
-        return cv2.resize(
+        scale = self.max_frame_width / width
+        new_height = int(height * scale)
+        resized = cv2.resize(
             frame,
             (self.max_frame_width, new_height),
             interpolation=cv2.INTER_LINEAR,
         )
+        return resized, scale
 
-    def _scale_bbox(self, bbox: List[float]) -> List[float]:
+    def _scale_bbox(self, bbox: List[float], scale: float = 1.0) -> List[float]:
         """Map bounding box coordinates back to the original frame size."""
-        if self._scale == 1.0:
+        if scale == 1.0 or scale <= 0:
             return bbox
-        inv = 1.0 / self._scale
+        inv = 1.0 / scale
         return [coord * inv for coord in bbox]
 
-    def _scale_keypoints(self, kps: Optional[List[List[float]]]) -> Optional[List[List[float]]]:
-        if kps is None or self._scale == 1.0:
+    def _scale_keypoints(self, kps: Optional[List[List[float]]], scale: float = 1.0) -> Optional[List[List[float]]]:
+        if kps is None or scale == 1.0 or scale <= 0:
             return kps
-        inv = 1.0 / self._scale
+        inv = 1.0 / scale
         return [[x * inv, y * inv] for x, y in kps]
 
     def detect(self, frame: np.ndarray) -> List[Dict[str, Any]]:
@@ -112,7 +111,7 @@ class FaceDetector:
         if frame is None or frame.size == 0:
             return []
 
-        inference_frame = self._prepare_frame(frame)
+        inference_frame, scale = self._prepare_frame(frame)
 
         try:
             with _onnx_inference_lock:
@@ -124,10 +123,11 @@ class FaceDetector:
         detections = []
         for face in faces:
             detection = {
-                "bbox": self._scale_bbox(face.bbox.tolist()),
+                "bbox": self._scale_bbox(face.bbox.tolist(), scale),
                 "confidence": float(face.det_score),
                 "kps": self._scale_keypoints(
-                    face.kps.tolist() if hasattr(face, "kps") else None
+                    face.kps.tolist() if hasattr(face, "kps") else None,
+                    scale
                 ),
                 "embedding": face.normed_embedding.astype(np.float32),
             }

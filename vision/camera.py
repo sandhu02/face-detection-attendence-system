@@ -309,9 +309,20 @@ class CameraProcessor:
         finally:
             db.close()
 
-    def _should_log_observation(self, person_db_id: Optional[int], is_unknown: bool) -> bool:
+    def _should_log_observation(
+        self,
+        person_db_id: Optional[int],
+        is_unknown: bool,
+        track_id: Optional[int] = None,
+    ) -> bool:
         """Rate-limit observation inserts to avoid flooding the database."""
-        key: Union[int, str] = person_db_id if person_db_id is not None else "unknown"
+        if person_db_id is not None:
+            key: Union[int, str] = person_db_id
+        elif track_id is not None:
+            key = f"unknown_track_{track_id}"
+        else:
+            key = "unknown"
+
         now = datetime.now(timezone.utc)
         last_logged = self._observation_cooldown.get(key)
 
@@ -432,6 +443,7 @@ class CameraProcessor:
                 person_id=result.get("person_id") or "unknown",
                 name=result["name"],
                 confidence=result["confidence"],
+                is_recognized=result["is_recognized"],
             )
 
             if result["is_recognized"]:
@@ -444,6 +456,7 @@ class CameraProcessor:
             if self._should_log_observation(
                 result.get("person_db_id"),
                 is_unknown=not result["is_recognized"],
+                track_id=track_id,
             ):
                 # Extract face crop
                 face_crop = None
@@ -526,8 +539,8 @@ class CameraProcessor:
                     db = SessionLocal()
                     try:
                         camera = db.query(CameraStream).filter(CameraStream.id == self.camera_id).first()
-                        if camera and not camera.is_active:
-                            logger.info("Camera %s (ID: %d) deactivated in database. Stopping stream processing.", self.camera_name, self.camera_id)
+                        if not camera or not camera.is_active:
+                            logger.info("Camera %s (ID: %d) deactivated or deleted in database. Stopping stream processing.", self.camera_name, self.camera_id)
                             break
                     except Exception as ex:
                         logger.error("Failed to query camera status from database: %s", ex)
@@ -569,16 +582,13 @@ class CameraProcessor:
 
                     self._draw_tracks(frame)
 
-                # Send annotated frame to backend via WebSocket feed
-                if not capture_thread.is_offline:
-                    try:
-                        ret, jpeg = cv2.imencode('.jpg', frame)
-                        if ret:
-                            self.stream_client.send_frame(jpeg.tobytes())
-                    except Exception as ex:
-                        logger.error("Failed to encode/send live frame image: %s", ex)
-                else:
-                    self.stream_client.close()
+                # Send frame to backend via WebSocket feed (annotated frame or offline notice)
+                try:
+                    ret, jpeg = cv2.imencode('.jpg', frame)
+                    if ret:
+                        self.stream_client.send_frame(jpeg.tobytes())
+                except Exception as ex:
+                    logger.error("Failed to encode/send live frame image: %s", ex)
 
                 if window_created:
                     try:
@@ -618,23 +628,29 @@ if __name__ == "__main__":
     active_processors = {}  # camera_id -> (thread, processor)
     logger.info("Starting camera processing service...")
 
+    # Populate default fallback cameras once on startup if database is completely empty
+    db_init = SessionLocal()
+    try:
+        if db_init.query(CameraStream).count() == 0:
+            logger.info("Database is empty. Populating with default fallback cameras.")
+            for config in CAMERA_CONFIGS:
+                cam = CameraStream(
+                    camera_name=config.get("camera_name"),
+                    rtsp_url=str(config.get("rtsp_url")),
+                    location=config.get("location", config.get("camera_name")),
+                    is_active=True
+                )
+                db_init.add(cam)
+            db_init.commit()
+    except Exception as e:
+        logger.error("Error checking/populating default cameras: %s", e)
+    finally:
+        db_init.close()
+
     try:
         while True:
             db = SessionLocal()
             try:
-                # Populate default fallback cameras if database is completely empty
-                if db.query(CameraStream).count() == 0:
-                    logger.info("Database is empty. Populating with default fallback cameras.")
-                    for config in CAMERA_CONFIGS:
-                        cam = CameraStream(
-                            camera_name=config.get("camera_name"),
-                            rtsp_url=str(config.get("rtsp_url")),
-                            location=config.get("location", config.get("camera_name")),
-                            is_active=True
-                        )
-                        db.add(cam)
-                    db.commit()
-
                 # Get all active cameras
                 db_cameras = db.query(CameraStream).filter(CameraStream.is_active == True).all()
                 active_ids = {cam.id for cam in db_cameras}

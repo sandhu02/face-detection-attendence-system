@@ -1,5 +1,12 @@
 import os
+from pathlib import Path
 from typing import Dict, List
+from dotenv import load_dotenv
+
+# Ensure .env is loaded regardless of which entrypoint imports config.URLs
+_root_dir = Path(__file__).resolve().parent.parent
+load_dotenv(dotenv_path=_root_dir / ".env")
+load_dotenv(dotenv_path=_root_dir / "backend" / ".env")
 
 # ==============================================================================
 # SENSITIVE CREDENTIALS (Defaults provided, configurable via environment)

@@ -53,7 +53,7 @@ def init_virtualenv():
         if req_file.exists():
             print("[SETUP] Installing dependencies from requirements.txt...")
             pip_bin = (
-                venv_dir / ("Scripts" if sys.platform == "win32" else "bin") / "pip"
+                venv_dir / ("Scripts" if sys.platform == "win32" else "bin") / ("pip.exe" if sys.platform == "win32" else "pip")
             )
             subprocess.run([str(pip_bin), "install", "-r", str(req_file)], check=True)
             print("[OK] Dependencies installed successfully")
@@ -184,13 +184,11 @@ def init_config():
 
 def ensure_venv_python():
     """If a virtualenv exists but we're running under system Python, re-exec with venv Python."""
-    venv_python = (
-        ROOT_DIR / ".venv" / ("Scripts" if sys.platform == "win32" else "bin") / "python"
-    )
+    py_ext = ".exe" if sys.platform == "win32" else ""
+    bin_dir = "Scripts" if sys.platform == "win32" else "bin"
+    venv_python = ROOT_DIR / ".venv" / bin_dir / f"python{py_ext}"
     if not venv_python.exists():
-        venv_python = (
-            ROOT_DIR / "venv" / ("Scripts" if sys.platform == "win32" else "bin") / "python"
-        )
+        venv_python = ROOT_DIR / "venv" / bin_dir / f"python{py_ext}"
 
     if venv_python.exists() and Path(sys.executable).resolve() != venv_python.resolve():
         if os.environ.get("_INIT_REEXEC") != "1":

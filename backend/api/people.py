@@ -4,7 +4,7 @@ import os
 from datetime import datetime
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from backend.database.session import SessionLocal
 from backend.database.models import Person, FaceEmbedding, Observation, Attendance
 from backend.services.recognition import RecognitionService
@@ -149,7 +149,7 @@ async def list_people(
     """
     db = SessionLocal()
     try:
-        query = db.query(Person)
+        query = db.query(Person).options(selectinload(Person.embeddings))
         
         if active_only:
             query = query.filter(Person.is_active == True)
@@ -203,7 +203,7 @@ async def get_person_detail(person_id: str):
     """
     db = SessionLocal()
     try:
-        person = db.query(Person).filter(
+        person = db.query(Person).options(selectinload(Person.embeddings)).filter(
             Person.person_id == person_id
         ).first()
         
@@ -405,7 +405,9 @@ async def delete_person(person_id: str):
                     print(f"Error removing image file {e.image_path}: {ex}")
         
         # Delete the folder if it's empty
-        person_folder = os.path.join(ENROLLMENT_PHOTO_PATH, person_id)
+        import re
+        safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', person_id)
+        person_folder = os.path.join(ENROLLMENT_PHOTO_PATH, safe_id)
         if os.path.exists(person_folder):
             try:
                 # Remove folder if empty

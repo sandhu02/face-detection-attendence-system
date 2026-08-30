@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func
+from sqlalchemy.orm import joinedload
 
 from backend.database.session import SessionLocal
 from backend.database.models import Attendance, Person, CameraStream, Observation, PersonType
@@ -42,18 +43,18 @@ async def get_summary():
             Attendance.first_entry_time < today_end
         ).distinct().count()
 
-        # Present today by type
-        present_students = db.query(Attendance).join(Person).filter(
+        # Present today by type (distinct people)
+        present_students = db.query(Attendance.person_id).join(Person).filter(
             Attendance.first_entry_time >= today_start,
             Attendance.first_entry_time < today_end,
             Person.person_type == PersonType.STUDENT
-        ).count()
+        ).distinct().count()
 
-        present_staff = db.query(Attendance).join(Person).filter(
+        present_staff = db.query(Attendance.person_id).join(Person).filter(
             Attendance.first_entry_time >= today_start,
             Attendance.first_entry_time < today_end,
             Person.person_type.in_([PersonType.TEACHER, PersonType.STAFF])
-        ).count()
+        ).distinct().count()
 
         # 4. Unknown faces today (is_unknown Observations)
         unknown_today = db.query(Observation).filter(
@@ -66,15 +67,16 @@ async def get_summary():
         active_cameras = db.query(CameraStream).filter(CameraStream.is_active == True).count()
         inactive_cameras = db.query(CameraStream).filter(CameraStream.is_active == False).count()
 
-        # 6. Weekly Attendance Trend (Last 7 Days)
+        # 6. Weekly Attendance Trend (Last 7 Days - distinct persons per day)
         weekly_trend = []
         for i in range(6, -1, -1):
             day_start = today_start - timedelta(days=i)
             day_end = day_start + timedelta(days=1)
-            day_present = db.query(Attendance).filter(
+            day_present = db.query(Attendance.person_id).filter(
                 Attendance.first_entry_time >= day_start,
-                Attendance.first_entry_time < day_end
-            ).count()
+                Attendance.first_entry_time < day_end,
+                Attendance.person_id.isnot(None)
+            ).distinct().count()
             weekly_trend.append({
                 "date": day_start.strftime("%Y-%m-%d"),
                 "day_name": day_start.strftime("%a"),
@@ -109,12 +111,15 @@ async def export_csv(
     """Export attendance data as a downloadable CSV file."""
     db = SessionLocal()
     try:
-        query = db.query(Attendance).join(Person)
+        query = db.query(Attendance).options(
+            joinedload(Attendance.person),
+            joinedload(Attendance.camera)
+        ).outerjoin(Person)
         
         # Apply date filters
         if start_date:
             try:
-                start = datetime.strptime(start_date, "%Y-%m-%d")
+                start = datetime.fromisoformat(start_date)
                 query = query.filter(Attendance.first_entry_time >= start)
             except ValueError:
                 raise HTTPException(status_code=400, detail="Invalid start_date format, use YYYY-MM-DD")
@@ -122,7 +127,7 @@ async def export_csv(
         if end_date:
             try:
                 # Extend end to include the entire day
-                end = datetime.strptime(end_date, "%Y-%m-%d") + timedelta(days=1)
+                end = datetime.fromisoformat(end_date) + timedelta(days=1)
                 query = query.filter(Attendance.first_entry_time < end)
             except ValueError:
                 raise HTTPException(status_code=400, detail="Invalid end_date format, use YYYY-MM-DD")

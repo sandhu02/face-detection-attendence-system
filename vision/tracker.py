@@ -135,6 +135,7 @@ class FaceTracker:
         person_id: str,
         name: str,
         confidence: float,
+        is_recognized: bool = True,
     ) -> bool:
         """
         Set recognition result for a track.
@@ -144,6 +145,7 @@ class FaceTracker:
             person_id: Recognized person ID.
             name: Recognized person name.
             confidence: Recognition confidence.
+            is_recognized: Whether this was a positive identification match.
         
         Returns:
             True if successful.
@@ -153,7 +155,8 @@ class FaceTracker:
             track.recognition_id = person_id
             track.recognition_name = name
             track.recognition_confidence = confidence
-            track.needs_recognition = False
+            if is_recognized:
+                track.needs_recognition = False
             return True
         return False
     
@@ -199,21 +202,27 @@ class FaceTracker:
                 distance = 0.7 * iou_dist + 0.3 * emb_dist
                 cost_matrix[i, j] = distance
         
-        # Greedy assignment
+        # Greedy assignment with tracked indices
+        det_indices = list(range(len(bboxes)))
         while cost_matrix.size > 0:
             min_idx = np.argmin(cost_matrix)
             track_idx, det_idx = np.unravel_index(min_idx, cost_matrix.shape)
             
-            if cost_matrix[track_idx, det_idx] < self.max_distance:
-                track_id = track_ids[track_idx]
-                associations.append((track_id, det_idx))
-                unassociated_dets.remove(det_idx)
-                unassociated_trks.remove(track_id)
+            # Since min_idx is the global minimum remaining cost, if it exceeds max_distance, no better match exists
+            if cost_matrix[track_idx, det_idx] >= self.max_distance:
+                break
+
+            track_id = track_ids[track_idx]
+            orig_det_idx = det_indices[det_idx]
+            associations.append((track_id, orig_det_idx))
+            unassociated_dets.remove(orig_det_idx)
+            unassociated_trks.remove(track_id)
             
-            # Remove row and column
+            # Remove matched row and column from matrix and index tracking lists
             cost_matrix = np.delete(cost_matrix, track_idx, axis=0)
             cost_matrix = np.delete(cost_matrix, det_idx, axis=1)
-            track_ids = [tid for idx, tid in enumerate(track_ids) if idx != track_idx]
+            track_ids.pop(track_idx)
+            det_indices.pop(det_idx)
         
         return associations, unassociated_dets, unassociated_trks
     

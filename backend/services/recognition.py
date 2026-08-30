@@ -86,7 +86,9 @@ class RecognitionService:
                     "message": "Failed to generate face embedding",
                 }
 
-            folder = os.path.join(ENROLLMENT_PHOTO_PATH, person_id)
+            import re
+            safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', person_id)
+            folder = os.path.join(ENROLLMENT_PHOTO_PATH, safe_id)
             os.makedirs(folder, exist_ok=True)
 
             timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")

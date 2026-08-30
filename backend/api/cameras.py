@@ -20,28 +20,40 @@ class StreamManager:
     def __init__(self):
         self.active_connections = {}  # camera_id -> WebSocket
         self.latest_frames = {}       # camera_id -> bytes
-        # Events are created lazily inside async context to bind to the running loop
-        self._event_queues = {}       # camera_id -> asyncio.Queue of frame bytes
+        self._subscribers = {}        # camera_id -> Set[asyncio.Queue]
 
-    def _get_queue(self, camera_id: int) -> asyncio.Queue:
-        if camera_id not in self._event_queues:
-            # maxsize=1 so only the latest frame is queued; old frames are dropped
-            self._event_queues[camera_id] = asyncio.Queue(maxsize=1)
-        return self._event_queues[camera_id]
+    def subscribe(self, camera_id: int) -> asyncio.Queue:
+        q = asyncio.Queue(maxsize=1)
+        if camera_id not in self._subscribers:
+            self._subscribers[camera_id] = set()
+        self._subscribers[camera_id].add(q)
+        # Pre-seed with latest frame if available for instant display
+        if camera_id in self.latest_frames:
+            try:
+                q.put_nowait(self.latest_frames[camera_id])
+            except asyncio.QueueFull:
+                pass
+        return q
+
+    def unsubscribe(self, camera_id: int, q: asyncio.Queue):
+        if camera_id in self._subscribers:
+            self._subscribers[camera_id].discard(q)
+            if not self._subscribers[camera_id]:
+                del self._subscribers[camera_id]
 
     async def update_frame(self, camera_id: int, frame_bytes: bytes):
         self.latest_frames[camera_id] = frame_bytes
-        q = self._get_queue(camera_id)
-        # Drop the old queued frame if the consumer hasn't consumed it yet
-        if q.full():
+        subscribers = list(self._subscribers.get(camera_id, set()))
+        for q in subscribers:
+            if q.full():
+                try:
+                    q.get_nowait()
+                except asyncio.QueueEmpty:
+                    pass
             try:
-                q.get_nowait()
-            except asyncio.QueueEmpty:
+                q.put_nowait(frame_bytes)
+            except asyncio.QueueFull:
                 pass
-        try:
-            q.put_nowait(frame_bytes)
-        except asyncio.QueueFull:
-            pass
 
     def register_feed(self, camera_id: int, websocket: WebSocket):
         self.active_connections[camera_id] = websocket
@@ -289,43 +301,46 @@ async def get_camera_stream(camera_id: int):
         db.close()
 
     async def frame_generator():
-        q = stream_manager._get_queue(camera_id)
+        q = stream_manager.subscribe(camera_id)
         last_active_check = 0.0
         is_camera_active = True
         offline_start_time = None
         
-        while True:
-            # Periodically verify that the camera is still active in memory cache
-            now = time.time()
-            if now - last_active_check > 2.0:
-                last_active_check = now
-                is_camera_active = get_camera_active_status(camera_id)
-            
-            if not is_camera_active:
-                break
-            
-            # Grace period: allow up to 5 seconds of offline before ending the stream
-            if not check_camera_online(camera_id):
-                if offline_start_time is None:
-                    offline_start_time = now
-                elif now - offline_start_time > 5.0:
-                    break
-            else:
-                offline_start_time = None
+        try:
+            while True:
+                # Periodically verify that the camera is still active in memory cache
+                now = time.time()
+                if now - last_active_check > 2.0:
+                    last_active_check = now
+                    is_camera_active = get_camera_active_status(camera_id)
                 
-            try:
-                # Block until a new frame is available (or timeout)
-                frame_bytes = await asyncio.wait_for(q.get(), timeout=1.0)
-            except asyncio.TimeoutError:
-                continue
-            
-            if frame_bytes is None:
-                # Treat as a temporary blip — keep waiting
-                continue
-            
-            if frame_bytes:
-                yield (b'--frame\r\n'
-                       b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+                if not is_camera_active:
+                    break
+                
+                # Grace period: allow up to 5 seconds of offline before ending the stream
+                if not check_camera_online(camera_id):
+                    if offline_start_time is None:
+                        offline_start_time = now
+                    elif now - offline_start_time > 5.0:
+                        break
+                else:
+                    offline_start_time = None
+                    
+                try:
+                    # Block until a new frame is available (or timeout)
+                    frame_bytes = await asyncio.wait_for(q.get(), timeout=1.0)
+                except asyncio.TimeoutError:
+                    continue
+                
+                if frame_bytes is None:
+                    # Treat as a temporary blip — keep waiting
+                    continue
+                
+                if frame_bytes:
+                    yield (b'--frame\r\n'
+                           b'Content-Type: image/jpeg\r\n\r\n' + frame_bytes + b'\r\n')
+        finally:
+            stream_manager.unsubscribe(camera_id, q)
 
     return StreamingResponse(
         frame_generator(),

@@ -4,11 +4,22 @@ Attendance management API endpoints.
 Record, query, and manage attendance events.
 """
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from datetime import datetime, timedelta
+from typing import Optional
+from sqlalchemy.orm import joinedload
 
 from backend.database.session import SessionLocal
 from backend.database.models import Attendance, Person, Observation
+
+
+def format_iso(dt: Optional[datetime]) -> Optional[str]:
+    """Format datetime to standard ISO-8601 string without double timezone suffixes."""
+    if dt is None:
+        return None
+    if getattr(dt, "tzinfo", None) is not None:
+        return dt.isoformat()
+    return dt.isoformat() + "Z"
 
 
 router = APIRouter(
@@ -34,7 +45,10 @@ async def get_today_attendance(person_type: str = None):
         today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start + timedelta(days=1)
         
-        query = db.query(Attendance).filter(
+        query = db.query(Attendance).options(
+            joinedload(Attendance.person),
+            joinedload(Attendance.camera)
+        ).filter(
             Attendance.first_entry_time >= today_start,
             Attendance.first_entry_time < today_end,
         )
@@ -42,7 +56,7 @@ async def get_today_attendance(person_type: str = None):
         if person_type:
             query = query.join(Person).filter(Person.person_type == person_type)
         
-        records = query.all()
+        records = query.order_by(Attendance.first_entry_time.desc()).all()
         
         return [
             {
@@ -50,7 +64,7 @@ async def get_today_attendance(person_type: str = None):
                 "person_id": r.person.person_id if r.person else None,
                 "person_name": r.person.name if r.person else "Unknown",
                 "camera_name": r.camera.camera_name if r.camera else "Unknown",
-                "first_entry_time": r.first_entry_time.isoformat() + "Z",
+                "first_entry_time": format_iso(r.first_entry_time),
                 "is_confirmed": r.is_confirmed,
             }
             for r in records
@@ -89,7 +103,9 @@ async def get_person_attendance(
         
         # Get attendance records
         cutoff = datetime.utcnow() - timedelta(days=days)
-        records = db.query(Attendance).filter(
+        records = db.query(Attendance).options(
+            joinedload(Attendance.camera)
+        ).filter(
             Attendance.person_id == person.id,
             Attendance.first_entry_time >= cutoff,
         ).order_by(Attendance.first_entry_time.desc()).all()
@@ -102,7 +118,7 @@ async def get_person_attendance(
                 {
                     "id": r.id,
                     "camera_name": r.camera.camera_name if r.camera else "Unknown",
-                    "first_entry_time": r.first_entry_time.isoformat() + "Z",
+                    "first_entry_time": format_iso(r.first_entry_time),
                     "is_confirmed": r.is_confirmed,
                 }
                 for r in records
@@ -166,7 +182,7 @@ async def record_attendance(
             "success": True,
             "attendance_id": attendance.id,
             "person_id": person.person_id,
-            "first_entry_time": attendance.first_entry_time.isoformat() + "Z",
+            "first_entry_time": format_iso(attendance.first_entry_time),
         }
     except Exception as e:
         db.rollback()
@@ -257,7 +273,10 @@ async def get_attendance_history(
     """Get historical attendance records with filters."""
     db = SessionLocal()
     try:
-        query = db.query(Attendance).join(Person)
+        query = db.query(Attendance).options(
+            joinedload(Attendance.person),
+            joinedload(Attendance.camera)
+        ).outerjoin(Person)
         
         if start_date:
             try:
@@ -296,7 +315,7 @@ async def get_attendance_history(
                 "person_type": r.person.person_type if r.person else None,
                 "department": r.person.department if r.person else None,
                 "camera_name": r.camera.camera_name if r.camera else "Unknown",
-                "first_entry_time": r.first_entry_time.isoformat() + "Z",
+                "first_entry_time": format_iso(r.first_entry_time),
                 "is_confirmed": r.is_confirmed,
                 "notes": r.notes,
             }
@@ -306,20 +325,25 @@ async def get_attendance_history(
         db.close()
 
 @router.get("/unknown")
-async def get_unknown_observations():
-    """List all face observations marked as unknown."""
+async def get_unknown_observations(
+    limit: int = Query(50, ge=1, le=500, description="Max records to return"),
+    offset: int = Query(0, ge=0, description="Record offset for pagination"),
+):
+    """List face observations marked as unknown (paginated)."""
     db = SessionLocal()
     try:
-        obs = db.query(Observation).filter(
+        obs = db.query(Observation).options(
+            joinedload(Observation.camera)
+        ).filter(
             Observation.is_unknown == True
-        ).order_by(Observation.observed_at.desc()).all()
+        ).order_by(Observation.observed_at.desc()).offset(offset).limit(limit).all()
         
         return [
             {
                 "id": o.id,
                 "camera_id": o.camera_id,
                 "camera_name": o.camera.camera_name if o.camera else "Unknown",
-                "observed_at": o.observed_at.isoformat() + "Z",
+                "observed_at": format_iso(o.observed_at),
                 "snapshot_path": o.snapshot_path,
                 "confidence": o.confidence,
                 "quality_score": o.quality_score,
@@ -361,6 +385,7 @@ async def resolve_unknown_face(observation_id: int, req: ResolveUnknownRequest):
             Attendance.first_entry_time < obs_end
         ).first()
         
+        new_attendance_created = False
         if not attendance:
             # Create a new attendance record
             attendance = Attendance(
@@ -372,12 +397,13 @@ async def resolve_unknown_face(observation_id: int, req: ResolveUnknownRequest):
                 notes=f"Resolved manually by Admin from unknown face on {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')}"
             )
             db.add(attendance)
+            new_attendance_created = True
             
         db.commit()
         return {
             "success": True,
             "message": f"Successfully associated unknown observation with person '{person.name}'",
-            "attendance_created": attendance is not None
+            "attendance_created": new_attendance_created
         }
     except HTTPException:
         raise
@@ -397,6 +423,11 @@ async def discard_unknown_face(observation_id: int):
         obs = db.query(Observation).filter(Observation.id == observation_id).first()
         if not obs:
             raise HTTPException(status_code=404, detail="Observation not found")
+
+        # Disassociate from any attendance records before deletion to prevent foreign key errors
+        db.query(Attendance).filter(Attendance.first_observation_id == observation_id).update(
+            {Attendance.first_observation_id: None}, synchronize_session=False
+        )
 
         # Delete the observation record (snapshot is inline base64, no file cleanup needed)
         db.delete(obs)
