@@ -41,6 +41,12 @@ start "Vision Camera Service" cmd /k "%PYTHON_CMD% -m vision.camera"
 
 :: 4. Frontend Service
 echo [4/4] Launching Frontend Dev Server (npm run dev)...
+if not exist "frontend\node_modules" (
+    echo Frontend node_modules not found. Running npm install...
+    pushd frontend
+    call npm install
+    popd
+)
 start "Frontend Service" cmd /k "cd frontend && npm run dev"
 
 echo.

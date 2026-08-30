@@ -55,6 +55,22 @@ def init_virtualenv():
         print(f"[OK] Virtual environment exists ({active_venv.name})")
 
 
+def init_frontend():
+    """Ensure frontend dependencies are installed."""
+    frontend_dir = ROOT_DIR / "frontend"
+    node_modules = frontend_dir / "node_modules"
+    if frontend_dir.exists() and not node_modules.exists():
+        print("[SETUP] Frontend node_modules not found. Running npm install...")
+        npm_cmd = "npm.cmd" if sys.platform == "win32" else "npm"
+        try:
+            subprocess.run([npm_cmd, "install"], cwd=frontend_dir, check=True)
+            print("[OK] Frontend dependencies installed successfully")
+        except Exception as e:
+            print(f"[WARN] Could not install frontend dependencies: {e}")
+    elif node_modules.exists():
+        print("[OK] Frontend node_modules exists")
+
+
 def init_directories():
     """Create all necessary storage directories."""
     from dotenv import load_dotenv
@@ -189,6 +205,7 @@ def main():
     print("[2/5] Checking virtual environment & dependencies...")
     init_virtualenv()
     ensure_venv_python()
+    init_frontend()
     print()
 
     print("[3/5] Initializing storage directories...")

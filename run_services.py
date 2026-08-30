@@ -53,6 +53,19 @@ def run_initialization(python_exe):
         print(f"Warning: System initialization step reported an issue: {e}")
 
 
+def ensure_frontend_dependencies():
+    """Ensure frontend dependencies are installed via npm install if node_modules is missing."""
+    node_modules = FRONTEND_DIR / "node_modules"
+    if not node_modules.exists():
+        print("[SETUP] Frontend node_modules not found. Running npm install...")
+        npm_cmd = "npm.cmd" if sys.platform == "win32" else "npm"
+        try:
+            subprocess.run([npm_cmd, "install"], cwd=FRONTEND_DIR, check=True)
+            print("[OK] Frontend dependencies installed successfully.\n")
+        except Exception as e:
+            print(f"[WARN] Failed to run npm install in frontend: {e}\n")
+
+
 def main():
     print("=" * 45)
     print("  Starting Attendance System Services")
@@ -64,6 +77,8 @@ def main():
     print(f"Using Python: {python_exe}\n")
 
     run_initialization(python_exe)
+
+    ensure_frontend_dependencies()
 
     processes = []
 

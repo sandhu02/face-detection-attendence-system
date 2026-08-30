@@ -73,6 +73,10 @@ PIDS+=($!)
 
 # 4. Frontend Service
 echo "[4/4] Starting Frontend Dev Server (npm run dev)..."
+if [ ! -d "$SCRIPT_DIR/frontend/node_modules" ]; then
+    echo "Frontend node_modules not found. Running npm install..."
+    (cd "$SCRIPT_DIR/frontend" && npm install)
+fi
 (cd "$SCRIPT_DIR/frontend" && npm run dev) &
 PIDS+=($!)
 

@@ -46,7 +46,11 @@ Start-Process cmd -ArgumentList "/k", "`"$PythonCmd`" -m vision.camera" -Working
 
 # 4. Frontend Service
 Write-Host "[4/4] Launching Frontend Dev Server (npm run dev)..." -ForegroundColor Yellow
-Start-Process cmd -ArgumentList "/k", "cd frontend && npm run dev" -WorkingDirectory $ScriptDir
+if (-not (Test-Path "$ScriptDir\frontend\node_modules")) {
+    Write-Host "Frontend node_modules not found. Running npm install..." -ForegroundColor Yellow
+    Start-Process cmd -ArgumentList "/c", "cd /d `"$ScriptDir\frontend`" && npm install" -Wait -NoNewWindow
+}
+Start-Process cmd -ArgumentList "/k", "cd /d `"$ScriptDir\frontend`" && npm run dev" -WorkingDirectory $ScriptDir
 
 Write-Host ""
 Write-Host "=========================================" -ForegroundColor Green
