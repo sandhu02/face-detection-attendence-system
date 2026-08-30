@@ -437,9 +437,14 @@ async def delete_camera(camera_id: int):
             )
         
         from backend.database.models import Observation, Attendance
-        # Delete related observations and attendances to prevent foreign key errors
-        db.query(Observation).filter(Observation.camera_id == camera_id).delete()
-        db.query(Attendance).filter(Attendance.camera_id == camera_id).delete()
+        # Disassociate/delete related attendances and observations to prevent foreign key errors
+        obs_subquery = db.query(Observation.id).filter(Observation.camera_id == camera_id).subquery()
+        db.query(Attendance).filter(Attendance.first_observation_id.in_(obs_subquery)).update(
+            {Attendance.first_observation_id: None},
+            synchronize_session=False
+        )
+        db.query(Attendance).filter(Attendance.camera_id == camera_id).delete(synchronize_session=False)
+        db.query(Observation).filter(Observation.camera_id == camera_id).delete(synchronize_session=False)
         
         db.delete(camera)
         db.commit()

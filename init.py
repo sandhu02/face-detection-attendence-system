@@ -159,6 +159,23 @@ def init_config():
         print(f"[WARN] Could not load config: {e}")
 
 
+def ensure_venv_python():
+    """If a virtualenv exists but we're running under system Python, re-exec with venv Python."""
+    venv_python = (
+        ROOT_DIR / ".venv" / ("Scripts" if sys.platform == "win32" else "bin") / "python"
+    )
+    if not venv_python.exists():
+        venv_python = (
+            ROOT_DIR / "venv" / ("Scripts" if sys.platform == "win32" else "bin") / "python"
+        )
+
+    if venv_python.exists() and Path(sys.executable).resolve() != venv_python.resolve():
+        if os.environ.get("_INIT_REEXEC") != "1":
+            os.environ["_INIT_REEXEC"] = "1"
+            print(f"[INFO] Switching to virtual environment Python: {venv_python}")
+            os.execv(str(venv_python), [str(venv_python)] + sys.argv)
+
+
 def main():
     """Run all initialization steps."""
     print("\n=========================================")
@@ -171,6 +188,7 @@ def main():
 
     print("[2/5] Checking virtual environment & dependencies...")
     init_virtualenv()
+    ensure_venv_python()
     print()
 
     print("[3/5] Initializing storage directories...")
@@ -191,3 +209,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
