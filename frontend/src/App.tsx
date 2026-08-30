@@ -1775,6 +1775,8 @@ function UnknownReviewView({ headers }: { headers: any }) {
   const [searchPerson, setSearchPerson] = useState('')
   const [resolveSuccess, setResolveSuccess] = useState('')
   const [resolveError, setResolveError] = useState('')
+  const [discardingAll, setDiscardingAll] = useState(false)
+  const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   const fetchUnknowns = async () => {
     try {
@@ -1837,6 +1839,47 @@ function UnknownReviewView({ headers }: { headers: any }) {
     }
   }
 
+  const handleDiscardAllClick = async () => {
+    if (observations.length === 0) return
+
+    const confirmMsg = observations.length === 1
+      ? 'Are you sure you want to discard 1 unknown face observation? This cannot be undone.'
+      : `Are you sure you want to discard all ${observations.length} unknown face observations? This cannot be undone.`
+
+    if (!window.confirm(confirmMsg)) {
+      return
+    }
+
+    setDiscardingAll(true)
+    setActionNotice(null)
+    try {
+      const res = await fetch('/attendance/discard-all', {
+        method: 'DELETE',
+        headers
+      })
+
+      const data = await res.json()
+      if (res.ok) {
+        setObservations([])
+        setActionNotice({
+          type: 'success',
+          text: data.message || 'All unknown face observations have been discarded.'
+        })
+        setTimeout(() => setActionNotice(null), 4000)
+      } else {
+        const errorMsg = data.detail || 'Failed to discard all face observations.'
+        setActionNotice({ type: 'error', text: errorMsg })
+        alert(errorMsg)
+      }
+    } catch (err: any) {
+      const errorMsg = err.message || 'Failed to discard all face observations.'
+      setActionNotice({ type: 'error', text: errorMsg })
+      alert(errorMsg)
+    } finally {
+      setDiscardingAll(false)
+    }
+  }
+
   const handleResolveSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!resolveObs || !targetPersonId) return
@@ -1873,10 +1916,41 @@ function UnknownReviewView({ headers }: { headers: any }) {
   return (
     <div>
       <div className="card">
-        <p style={{ color: 'var(--ink-muted)' }}>
-          Review face observations captured by camera feeds that did not match any registered person above the confidence threshold. 
-          You can manually resolve/link them to students or staff members below.
-        </p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '14px', alignItems: 'center', justifyContent: 'space-between' }}>
+          <p style={{ color: 'var(--ink-muted)', margin: 0, maxWidth: '700px' }}>
+            Review face observations captured by camera feeds that did not match any registered person above the confidence threshold. 
+            You can manually resolve/link them to students or staff members below.
+          </p>
+          <button
+            className="btn btn-danger"
+            onClick={handleDiscardAllClick}
+            disabled={observations.length === 0 || discardingAll || loading}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+            title={observations.length === 0 ? "No unknown faces to discard" : "Discard all unknown faces"}
+          >
+            <Trash2 size={16} />
+            {discardingAll ? 'Discarding...' : 'Discard All Faces'}
+          </button>
+        </div>
+
+        {actionNotice && (
+          <div
+            style={{
+              marginTop: '16px',
+              padding: '10px 14px',
+              borderRadius: '8px',
+              backgroundColor: actionNotice.type === 'success' ? '#E4F3E9' : '#FBEAEA',
+              color: actionNotice.type === 'success' ? 'var(--good)' : 'var(--bad)',
+              fontSize: '13px',
+              fontWeight: 600,
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px'
+            }}
+          >
+            {actionNotice.type === 'success' ? '✓' : '✗'} {actionNotice.text}
+          </div>
+        )}
       </div>
 
       {/* Gallery showing snapshots of unknown faces */}

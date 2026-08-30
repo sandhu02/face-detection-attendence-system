@@ -61,6 +61,36 @@ def init_virtualenv():
         active_venv = venv_dir if venv_dir.exists() else alt_venv_dir
         print(f"[OK] Virtual environment exists ({active_venv.name})")
 
+    patch_vendor_compatibility()
+
+
+def patch_vendor_compatibility():
+    """Patch upstream library compatibility issues (e.g. insightface with scikit-image >= 0.26)."""
+    venv_dirs = [ROOT_DIR / ".venv", ROOT_DIR / "venv"]
+    for venv_dir in venv_dirs:
+        if not venv_dir.exists():
+            continue
+        lib_candidates = list(venv_dir.glob("Lib/site-packages")) + list(venv_dir.glob("lib/python*/site-packages"))
+        for sp in lib_candidates:
+            face_align_file = sp / "insightface" / "utils" / "face_align.py"
+            if face_align_file.exists():
+                try:
+                    content = face_align_file.read_text(encoding="utf-8")
+                    old_code = "    tform = trans.SimilarityTransform()\n    tform.estimate(lmk, dst)"
+                    new_code = (
+                        "    if hasattr(trans.SimilarityTransform, 'from_estimate'):\n"
+                        "        tform = trans.SimilarityTransform.from_estimate(lmk, dst)\n"
+                        "    else:\n"
+                        "        tform = trans.SimilarityTransform()\n"
+                        "        tform.estimate(lmk, dst)"
+                    )
+                    if old_code in content:
+                        content = content.replace(old_code, new_code)
+                        face_align_file.write_text(content, encoding="utf-8")
+                        print("[OK] Patched insightface face_align.py for scikit-image compatibility")
+                except Exception as e:
+                    print(f"[WARN] Could not patch face_align.py: {e}")
+
 
 def init_frontend():
     """Ensure frontend dependencies are installed."""

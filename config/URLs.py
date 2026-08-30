@@ -1,7 +1,15 @@
 import os
+import warnings
 from pathlib import Path
 from typing import Dict, List
 from dotenv import load_dotenv
+
+# Suppress scikit-image FutureWarning triggered by insightface face_align
+warnings.filterwarnings(
+    "ignore",
+    category=FutureWarning,
+    message=r".*`estimate` is deprecated.*",
+)
 
 # Ensure .env is loaded regardless of which entrypoint imports config.URLs
 _root_dir = Path(__file__).resolve().parent.parent

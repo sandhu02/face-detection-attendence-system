@@ -414,6 +414,44 @@ async def resolve_unknown_face(observation_id: int, req: ResolveUnknownRequest):
         db.close()
 
 
+@router.delete("/discard-all")
+@router.delete("/discard/all")
+async def discard_all_unknown_faces():
+    """Discard all unknown face observations by deleting them from the database."""
+    db = SessionLocal()
+    try:
+        # Find all unknown observation IDs
+        unknown_obs_ids = [
+            row[0] for row in db.query(Observation.id).filter(Observation.is_unknown == True).all()
+        ]
+
+        if not unknown_obs_ids:
+            return {"success": True, "message": "No unknown face observations to discard", "count": 0}
+
+        # Disassociate from any attendance records before deletion to prevent foreign key errors
+        chunk_size = 500
+        for i in range(0, len(unknown_obs_ids), chunk_size):
+            chunk = unknown_obs_ids[i:i + chunk_size]
+            db.query(Attendance).filter(Attendance.first_observation_id.in_(chunk)).update(
+                {Attendance.first_observation_id: None}, synchronize_session=False
+            )
+            db.query(Observation).filter(Observation.id.in_(chunk)).delete(synchronize_session=False)
+
+        db.commit()
+        return {
+            "success": True,
+            "message": f"Successfully discarded {len(unknown_obs_ids)} unknown face observation(s)",
+            "count": len(unknown_obs_ids),
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to discard unknown faces: {str(e)}")
+    finally:
+        db.close()
+
+
 @router.delete("/discard/{observation_id}")
 async def discard_unknown_face(observation_id: int):
     """Discard an unknown face observation by deleting it from the database."""
