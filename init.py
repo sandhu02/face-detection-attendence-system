@@ -16,18 +16,25 @@ ROOT_DIR = Path(__file__).resolve().parent
 
 
 def init_env_file():
-    """Copy .env.example to .env if .env does not exist."""
+    """Create default .env if it does not exist."""
     env_path = ROOT_DIR / ".env"
-    env_example = ROOT_DIR / ".env.example"
 
     if not env_path.exists():
-        if env_example.exists():
-            shutil.copy(env_example, env_path)
-            print("[OK] Created .env file from .env.example")
-        else:
-            print("[WARN] .env.example not found. Please create .env manually.")
+        default_content = (
+            "# Database Connection (Contains sensitive database credentials)\n"
+            "DATABASE_URL=postgresql+psycopg2://attendance:attendance_password@localhost:5432/attendance\n\n"
+            "# Camera RTSP Streams (Contains sensitive RTSP credentials)\n"
+            "CAMERA_1_RTSP=rtsp://username:password@192.168.10.232:554/live3.sdp\n\n"
+            "# Admin Authentication Credentials\n"
+            "ADMIN_USERNAME=awais\n"
+            "ADMIN_PASSWORD=awais123\n"
+            "SECRET_KEY=hira-science-college-attendance-key-2026\n"
+        )
+        env_path.write_text(default_content, encoding="utf-8")
+        print("[OK] Created default .env file")
     else:
         print("[OK] .env file exists")
+
 
 
 def init_virtualenv():

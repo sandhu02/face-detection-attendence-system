@@ -14,15 +14,13 @@ auth_dir = Path(__file__).resolve().parent
 load_dotenv(dotenv_path=auth_dir.parent.parent / ".env")
 load_dotenv(dotenv_path=auth_dir.parent / ".env")
 
+from config.URLs import ADMIN_USERNAME, ADMIN_PASSWORD, SECRET_KEY
+
 router = APIRouter(
     prefix="/auth",
     tags=["Authentication"]
 )
 
-# In a production setting, this secret and passwords should be stored securely in env vars
-SECRET_KEY = os.getenv("SECRET_KEY", "hira-science-college-attendance-key-2026").encode()
-ADMIN_USERNAME = os.getenv("ADMIN_USERNAME")
-ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD")
 
 class LoginRequest(BaseModel):
     username: str
