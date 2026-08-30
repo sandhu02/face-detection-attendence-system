@@ -578,17 +578,34 @@ code, pre, .mono {
   align-items: center;
   justify-content: center;
   z-index: 999;
+  padding: 20px;
 }
 
 .modal-box {
   background-color: var(--paper);
   width: 92%;
   max-width: 480px;
+  max-height: 90vh;
+  overflow-y: auto;
   border-radius: 16px;
   padding: 28px;
   box-shadow: var(--shadow-modal);
   position: relative;
   animation: modalFadeIn 0.2s ease-out;
+}
+
+.modal-box::-webkit-scrollbar {
+  width: 6px;
+}
+.modal-box::-webkit-scrollbar-track {
+  background: transparent;
+}
+.modal-box::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+.modal-box::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-muted);
 }
 
 @keyframes modalFadeIn {
