@@ -1,7 +1,9 @@
 import cv2
 import numpy as np
 import os
+import json
 from datetime import datetime
+from typing import List, Optional, Union
 
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
 from sqlalchemy.orm import Session, selectinload
@@ -25,7 +27,9 @@ async def enroll_person(
     name: str = Form(...),
     person_type: str = Form("student"),
     department: str = Form(None),
-    image: UploadFile = File(...),
+    images: List[UploadFile] = File(None),
+    image: UploadFile = File(None),
+    labels: str = Form(None),
     # Student fields
     admission_number: str = Form(None),
     gender: str = Form(None),
@@ -43,18 +47,51 @@ async def enroll_person(
     joining_date: str = Form(None),
 ):
     """
-    Enroll a new person with a face image.
+    Enroll a new person with multiple face images (minimum 4, maximum 7).
     """
-    # Read uploaded image
-    contents = await image.read()
-    image_array = np.frombuffer(contents, dtype=np.uint8)
-    frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
+    upload_files = []
+    if images:
+        upload_files.extend(images)
+    if image:
+        upload_files.append(image)
 
-    if frame is None:
+    if not upload_files:
         raise HTTPException(
             status_code=400,
-            detail="Invalid image file"
+            detail="No enrollment images provided. Please provide between 4 and 7 face photos."
         )
+
+    if len(upload_files) < 4:
+        raise HTTPException(
+            status_code=400,
+            detail=f"At least 4 photos are required for enrollment (received {len(upload_files)})."
+        )
+
+    if len(upload_files) > 7:
+        raise HTTPException(
+            status_code=400,
+            detail=f"A maximum of 7 photos are permitted for enrollment (received {len(upload_files)})."
+        )
+
+    # Decode all uploaded images
+    decoded_frames = []
+    for idx, f in enumerate(upload_files):
+        contents = await f.read()
+        image_array = np.frombuffer(contents, dtype=np.uint8)
+        frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
+        if frame is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Invalid image file at position {idx+1} ({f.filename or 'unnamed'})"
+            )
+        decoded_frames.append(frame)
+
+    parsed_labels = None
+    if labels:
+        try:
+            parsed_labels = json.loads(labels) if labels.startswith("[") else [l.strip() for l in labels.split(",")]
+        except Exception:
+            parsed_labels = [l.strip() for l in labels.split(",")]
 
     parsed_joining_date = None
     if joining_date:
@@ -66,7 +103,7 @@ async def enroll_person(
     result = recognition_service.enroll_person(
         person_id=person_id,
         name=name,
-        image=frame,
+        images=decoded_frames,
         person_type=person_type,
         department=department,
         admission_number=admission_number,
@@ -82,6 +119,7 @@ async def enroll_person(
         shift=shift,
         grace_period=grace_period,
         joining_date=parsed_joining_date,
+        labels=parsed_labels,
     )
 
     if not result["success"]:

@@ -1,7 +1,7 @@
 import os
 import cv2
 import numpy as np
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 from datetime import datetime
 
 from backend.database.models import Person, FaceEmbedding, Observation
@@ -32,7 +32,7 @@ class RecognitionService:
         self,
         person_id: str,
         name: str,
-        image: np.ndarray,
+        images: Union[List[np.ndarray], np.ndarray],
         person_type: str = "student",
         department: Optional[str] = None,
         admission_number: Optional[str] = None,
@@ -48,52 +48,142 @@ class RecognitionService:
         shift: Optional[str] = None,
         grace_period: Optional[int] = None,
         joining_date: Optional[datetime] = None,
+        labels: Optional[List[str]] = None,
     ) -> Dict:
-        """Enroll a new person with a face image."""
-        db = SessionLocal()
+        """
+        Enroll a new person with multiple face images (minimum 4, maximum 7).
+        Runs FaceQualityAssessor on each image before creating face embeddings.
+        """
+        if isinstance(images, np.ndarray):
+            images = [images]
+        elif not isinstance(images, list):
+            return {
+                "success": False,
+                "message": "Invalid images input: expected list of image arrays.",
+            }
 
-        try:
-            detections = self.detector.detect(image)
-            if not detections:
-                return {
+        num_images = len(images)
+        if num_images < 4:
+            return {
+                "success": False,
+                "message": f"Multi-photo enrollment requires at least 4 photos (received {num_images}).",
+            }
+        if num_images > 7:
+            return {
+                "success": False,
+                "message": f"Multi-photo enrollment allows a maximum of 7 photos (received {num_images}).",
+            }
+
+        default_labels = [
+            "Frontal Neutral",
+            "Left Turn (~15°)",
+            "Right Turn (~15°)",
+            "Chin Down (~10°)",
+            "Chin Up (~10°)",
+            "Smile / Expression",
+            "Alternate / Glasses",
+        ]
+
+        # Step 1: Quality check and feature extraction on every image
+        validated_items = []
+        diagnostics = []
+
+        for idx, img in enumerate(images):
+            label = (
+                labels[idx]
+                if labels and idx < len(labels)
+                else (default_labels[idx] if idx < len(default_labels) else f"Photo {idx+1}")
+            )
+
+            if img is None or not isinstance(img, np.ndarray) or img.size == 0:
+                diagnostics.append({
+                    "index": idx + 1,
+                    "label": label,
                     "success": False,
-                    "message": "No face detected in enrollment image",
-                }
+                    "error": "Invalid or empty image data",
+                })
+                continue
 
+            detections = self.detector.detect(img)
+            if not detections:
+                diagnostics.append({
+                    "index": idx + 1,
+                    "label": label,
+                    "success": False,
+                    "error": "No face detected in image",
+                })
+                continue
+
+            # Pick largest detected face
             detection = max(
                 detections,
                 key=lambda d: (d["bbox"][2] - d["bbox"][0]) * (d["bbox"][3] - d["bbox"][1]),
             )
 
-            assessment = self.quality_assessor.assess(image, detection)
+            # Strict Face Quality Assessment
+            assessment = self.quality_assessor.assess(img, detection)
             quality_score = assessment["quality_score"]
 
             if quality_score < MIN_ENROLLMENT_QUALITY:
-                return {
+                issues = ", ".join(assessment["reasons"]) if assessment["reasons"] else "Below quality threshold"
+                diagnostics.append({
+                    "index": idx + 1,
+                    "label": label,
                     "success": False,
-                    "message": (
-                        f"Image quality too low ({quality_score:.2f} < "
-                        f"{MIN_ENROLLMENT_QUALITY}). Issues: "
-                        f"{', '.join(assessment['reasons'])}"
-                    ),
-                    "quality_score": quality_score,
-                }
+                    "quality_score": round(quality_score, 3),
+                    "error": f"Quality too low ({quality_score:.2f} < {MIN_ENROLLMENT_QUALITY}). Issues: {issues}",
+                })
+                continue
 
-            embedding = detection["embedding"]
+            embedding = detection.get("embedding")
             if embedding is None:
-                return {
+                diagnostics.append({
+                    "index": idx + 1,
+                    "label": label,
                     "success": False,
-                    "message": "Failed to generate face embedding",
-                }
+                    "quality_score": round(quality_score, 3),
+                    "error": "Failed to extract ArcFace embedding",
+                })
+                continue
 
+            validated_items.append({
+                "index": idx + 1,
+                "label": label,
+                "image": img,
+                "embedding": embedding,
+                "quality_score": quality_score,
+            })
+            diagnostics.append({
+                "index": idx + 1,
+                "label": label,
+                "success": True,
+                "quality_score": round(quality_score, 3),
+            })
+
+        if len(validated_items) < 4:
+            failed_reasons = []
+            for d in diagnostics:
+                if not d.get("success"):
+                    d_label = d.get("label") or f"Photo {d.get('index', '?')}"
+                    d_err = d.get("error", "Quality issue")
+                    failed_reasons.append(f"[{d_label}]: {d_err}")
+            return {
+                "success": False,
+                "message": (
+                    f"Only {len(validated_items)} of {num_images} photos passed quality validation "
+                    f"(minimum 4 required). Issues:\n" + "\n".join(failed_reasons)
+                ),
+                "diagnostics": diagnostics,
+            }
+
+        # Step 2: Database transaction & file persistence
+        db = SessionLocal()
+        try:
             import re
             safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', person_id)
             folder = os.path.join(ENROLLMENT_PHOTO_PATH, safe_id)
             os.makedirs(folder, exist_ok=True)
-
             timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-            image_path = os.path.join(folder, f"enrollment_{timestamp}.jpg")
-            cv2.imwrite(image_path, image)
 
             existing_person = (
                 db.query(Person)
@@ -146,23 +236,35 @@ class RecognitionService:
 
             db.flush()
 
-            face_embedding = FaceEmbedding(
-                person_id=existing_person.id,
-                embedding=embedding.tolist(),
-                quality_score=quality_score,
-                image_path=image_path,
-            )
-            db.add(face_embedding)
+            # Save each validated image and add FaceEmbedding record
+            enrolled_embeddings = []
+            for item in validated_items:
+                image_filename = f"enrollment_{timestamp}_{item['index']}.jpg"
+                image_path = os.path.join(folder, image_filename)
+                cv2.imwrite(image_path, item["image"])
+
+                face_embedding = FaceEmbedding(
+                    person_id=existing_person.id,
+                    embedding=item["embedding"].tolist(),
+                    quality_score=item["quality_score"],
+                    image_path=image_path,
+                )
+                db.add(face_embedding)
+                enrolled_embeddings.append(face_embedding)
+
             db.commit()
 
+            # Invalidate and reload embedding cache
             self.embedding_cache.refresh()
 
             return {
                 "success": True,
-                "message": "Person enrolled successfully",
+                "message": f"Successfully enrolled {name} ({person_id}) with {len(enrolled_embeddings)} face embeddings.",
                 "person_id": person_id,
-                "quality_score": quality_score,
-                "embedding_size": len(embedding),
+                "name": name,
+                "num_embeddings": len(enrolled_embeddings),
+                "quality_scores": [round(item["quality_score"], 3) for item in validated_items],
+                "diagnostics": diagnostics,
             }
 
         except Exception as e:

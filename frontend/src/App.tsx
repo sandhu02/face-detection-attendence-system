@@ -645,6 +645,75 @@ function OverviewView({ headers }: { headers: any }) {
 // ==========================================
 // 2. PEOPLE MANAGEMENT VIEW
 // ==========================================
+
+interface EnrollmentSlotDef {
+  id: string
+  label: string
+  guide: string
+  angle: string
+  required: boolean
+  icon: string
+}
+
+const ENROLLMENT_SLOTS: EnrollmentSlotDef[] = [
+  {
+    id: 'frontal',
+    label: 'Frontal Neutral',
+    guide: 'Looking directly at camera, neutral facial expression',
+    angle: '0° Neutral',
+    required: true,
+    icon: '👤',
+  },
+  {
+    id: 'left_turn',
+    label: 'Slight Left Turn',
+    guide: 'Head turned slightly left (~10°–15° angle)',
+    angle: '~15° Left',
+    required: true,
+    icon: '👈',
+  },
+  {
+    id: 'right_turn',
+    label: 'Slight Right Turn',
+    guide: 'Head turned slightly right (~10°–15° angle)',
+    angle: '~15° Right',
+    required: true,
+    icon: '👉',
+  },
+  {
+    id: 'chin_down',
+    label: 'Slight Chin Down',
+    guide: 'Head tilted slightly downward (~10° angle)',
+    angle: '~10° Down',
+    required: true,
+    icon: '👇',
+  },
+  {
+    id: 'chin_up',
+    label: 'Slight Chin Up',
+    guide: 'Head tilted slightly upward (~10° angle)',
+    angle: '~10° Up',
+    required: false,
+    icon: '👆',
+  },
+  {
+    id: 'expression',
+    label: 'Natural Smile',
+    guide: 'Natural smile or relaxed pleasant expression',
+    angle: 'Smile / Open',
+    required: false,
+    icon: '😊',
+  },
+  {
+    id: 'alternate',
+    label: 'Alternate / Glasses',
+    guide: 'With/without glasses or varied ambient lighting',
+    angle: 'Alternate',
+    required: false,
+    icon: '👓',
+  },
+]
+
 function PeopleView({ headers }: { headers: any }) {
   const [people, setPeople] = useState<Person[]>([])
   const [search, setSearch] = useState('')
@@ -659,10 +728,29 @@ function PeopleView({ headers }: { headers: any }) {
   const [formName, setFormName] = useState('')
   const [formType, setFormType] = useState('student')
   const [formDept, setFormDept] = useState('')
-  const [formFile, setFormFile] = useState<File | null>(null)
   const [formError, setFormError] = useState('')
   const [formSuccess, setFormSuccess] = useState('')
   const [submitLoading, setSubmitLoading] = useState(false)
+
+  // Multi-Photo Enrollment Slots State
+  const [slotFiles, setSlotFiles] = useState<{ [key: string]: File | null }>({
+    frontal: null,
+    left_turn: null,
+    right_turn: null,
+    chin_down: null,
+    chin_up: null,
+    expression: null,
+    alternate: null,
+  })
+  const [slotPreviews, setSlotPreviews] = useState<{ [key: string]: string | null }>({
+    frontal: null,
+    left_turn: null,
+    right_turn: null,
+    chin_down: null,
+    chin_up: null,
+    expression: null,
+    alternate: null,
+  })
 
   // Student specific form inputs
   const [formAdmissionNum, setFormAdmissionNum] = useState('')
@@ -700,11 +788,69 @@ function PeopleView({ headers }: { headers: any }) {
   const [editJoiningDate, setEditJoiningDate] = useState('')
   const [editError, setEditError] = useState('')
 
+  const handleSlotFileChange = (slotId: string, file: File | null) => {
+    setSlotFiles(prev => ({ ...prev, [slotId]: file }))
+    if (file) {
+      const url = URL.createObjectURL(file)
+      setSlotPreviews(prev => {
+        if (prev[slotId]) URL.revokeObjectURL(prev[slotId]!)
+        return { ...prev, [slotId]: url }
+      })
+    } else {
+      setSlotPreviews(prev => {
+        if (prev[slotId]) URL.revokeObjectURL(prev[slotId]!)
+        return { ...prev, [slotId]: null }
+      })
+    }
+  }
+
+  const resetEnrollmentForm = () => {
+    setFormId('')
+    setFormName('')
+    setFormDept('')
+    setSlotFiles({
+      frontal: null,
+      left_turn: null,
+      right_turn: null,
+      chin_down: null,
+      chin_up: null,
+      expression: null,
+      alternate: null,
+    })
+    Object.values(slotPreviews).forEach(url => {
+      if (url) URL.revokeObjectURL(url)
+    })
+    setSlotPreviews({
+      frontal: null,
+      left_turn: null,
+      right_turn: null,
+      chin_down: null,
+      chin_up: null,
+      expression: null,
+      alternate: null,
+    })
+    setFormAdmissionNum('')
+    setFormGender('')
+    setFormGrade('')
+    setFormClass('')
+    setFormSection('')
+    setFormAcademicSession('')
+    setFormStatus('active')
+    setFormAssignedEntrancePolicy('')
+    setFormEmployeeId('')
+    setFormDesignation('')
+    setFormShift('')
+    setFormGracePeriod('')
+    setFormJoiningDate('')
+    setFormError('')
+    setFormSuccess('')
+  }
+
   const fetchPeople = async () => {
     try {
       const res = await fetch('/people/list?active_only=false', { headers })
+      const data = await res.json()
       if (res.ok) {
-        const data = await res.json()
         setPeople(data)
       }
     } catch (err) {
@@ -718,18 +864,15 @@ function PeopleView({ headers }: { headers: any }) {
     fetchPeople()
   }, [])
 
-  // Show detailed modal
-  const handleViewDetail = async (personId: string) => {
-    setPersonDetail(null)
-    setIsEditing(false)
-    setEditError('')
-    setShowDetailModal(true)
+  // Open details modal
+  const handleOpenDetail = async (personId: string) => {
     try {
+      setIsEditing(false)
+      setEditError('')
       const res = await fetch(`/people/detail/${personId}`, { headers })
+      const data = await res.json()
       if (res.ok) {
-        const data = await res.json()
         setPersonDetail(data)
-        // Initialize editing states
         setEditName(data.name || '')
         setEditDept(data.department || '')
         setEditAdmissionNum(data.admission_number || '')
@@ -743,16 +886,17 @@ function PeopleView({ headers }: { headers: any }) {
         setEditEmployeeId(data.employee_id || '')
         setEditDesignation(data.designation || '')
         setEditShift(data.shift || '')
-        setEditGracePeriod(data.grace_period != null ? String(data.grace_period) : '')
+        setEditGracePeriod(data.grace_period !== null && data.grace_period !== undefined ? String(data.grace_period) : '')
         setEditJoiningDate(data.joining_date ? data.joining_date.split('T')[0] : '')
+        setShowDetailModal(true)
       }
     } catch (err) {
-      console.error('Error loading person detail', err)
+      console.error('Error fetching person details', err)
     }
   }
 
   // Toggle active status
-  const handleToggleActive = async (personId: string, currentStatus: boolean) => {
+  const handleToggleStatus = async (personId: string, currentStatus: boolean) => {
     try {
       const res = await fetch(`/people/toggle/${personId}?active=${!currentStatus}`, {
         method: 'PUT',
@@ -760,7 +904,9 @@ function PeopleView({ headers }: { headers: any }) {
       })
       if (res.ok) {
         setPeople(prev =>
-          prev.map(p => (p.person_id === personId ? { ...p, is_active: !currentStatus } : p))
+          prev.map(p =>
+            p.person_id === personId ? { ...p, is_active: !currentStatus } : p
+          )
         )
       }
     } catch (err) {
@@ -768,9 +914,9 @@ function PeopleView({ headers }: { headers: any }) {
     }
   }
 
-  // Delete person
+  // Delete person record
   const handleDeletePerson = async (personId: string) => {
-    if (!window.confirm(`Are you absolutely sure you want to delete person '${personId}'? This will remove all their biometric signatures.`)) {
+    if (!window.confirm(`Are you sure you want to delete person '${personId}' and all associated biometric embeddings?`)) {
       return
     }
     try {
@@ -780,20 +926,27 @@ function PeopleView({ headers }: { headers: any }) {
       })
       if (res.ok) {
         setPeople(prev => prev.filter(p => p.person_id !== personId))
-        if (showDetailModal) setShowDetailModal(false)
+        setShowDetailModal(false)
       }
     } catch (err) {
       console.error('Failed to delete person', err)
     }
   }
 
+  const totalSelectedPhotos = Object.values(slotFiles).filter(Boolean).length
+
   // Handle Enrollment submit
   const handleEnrollSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setFormError('')
     setFormSuccess('')
-    if (!formFile) {
-      setFormError('Please select a face image file for enrollment.')
+
+    if (totalSelectedPhotos < 4) {
+      setFormError(`Please attach at least 4 face photos (currently attached: ${totalSelectedPhotos}/4 required).`)
+      return
+    }
+    if (totalSelectedPhotos > 7) {
+      setFormError(`Maximum 7 photos allowed (currently attached: ${totalSelectedPhotos}).`)
       return
     }
 
@@ -821,7 +974,15 @@ function PeopleView({ headers }: { headers: any }) {
       if (formJoiningDate) formData.append('joining_date', formJoiningDate)
     }
     
-    formData.append('image', formFile)
+    const labels: string[] = []
+    ENROLLMENT_SLOTS.forEach(slot => {
+      const file = slotFiles[slot.id]
+      if (file) {
+        formData.append('images', file)
+        labels.push(slot.label)
+      }
+    })
+    formData.append('labels', JSON.stringify(labels))
 
     try {
       const res = await fetch('/people/enroll', {
@@ -835,33 +996,13 @@ function PeopleView({ headers }: { headers: any }) {
       if (!res.ok) {
         throw new Error(data.detail || 'Enrollment failed')
       }
-      setFormSuccess('Person successfully enrolled!')
-      setFormId('')
-      setFormName('')
-      setFormDept('')
-      setFormFile(null)
+      setFormSuccess(data.message || 'Person successfully enrolled with multi-photo embeddings!')
+      resetEnrollmentForm()
       
-      // Reset student fields
-      setFormAdmissionNum('')
-      setFormGender('')
-      setFormGrade('')
-      setFormClass('')
-      setFormSection('')
-      setFormAcademicSession('')
-      setFormStatus('active')
-      setFormAssignedEntrancePolicy('')
-      
-      // Reset employee fields
-      setFormEmployeeId('')
-      setFormDesignation('')
-      setFormShift('')
-      setFormGracePeriod('')
-      setFormJoiningDate('')
-
       // Refresh list
       fetchPeople()
     } catch (err: any) {
-      setFormError(err.message || 'Face detection or image quality check failed. Ensure the face is frontal and clear.')
+      setFormError(err.message || 'Face detection or image quality check failed. Ensure the photos are clear and unblurred.')
     } finally {
       setSubmitLoading(false)
     }
@@ -955,7 +1096,7 @@ function PeopleView({ headers }: { headers: any }) {
             </select>
           </div>
 
-          <button className="btn btn-crimson" onClick={() => setShowAddModal(true)}>
+          <button className="btn btn-crimson" onClick={() => { resetEnrollmentForm(); setShowAddModal(true); }}>
             <Plus size={16} /> Enroll New Person
           </button>
         </div>
@@ -968,49 +1109,63 @@ function PeopleView({ headers }: { headers: any }) {
             <thead>
               <tr>
                 <th>Person Name</th>
-                <th>Roll No / ID</th>
-                <th>Department</th>
+                <th>Roll / ID</th>
                 <th>Category</th>
-                <th>Enrollment Date</th>
-                <th>Face Signatures</th>
-                <th>Active Status</th>
-                <th>Actions</th>
+                <th>Academic / Dept</th>
+                <th>Embeddings</th>
+                <th>Registered Date</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
               {filteredPeople.map(p => (
                 <tr key={p.person_id}>
                   <td>
-                    <div style={{ fontWeight: 700, color: 'var(--ink-900)' }}>{p.name}</div>
+                    <div style={{ fontWeight: 600 }}>{p.name}</div>
                   </td>
                   <td>
-                    <span className="mono" style={{ fontWeight: 600 }}>{p.person_id}</span>
+                    <span className="mono">{p.person_id}</span>
                   </td>
-                  <td>{p.department || (p.person_type === 'student' ? 'Academic Department' : 'Administration')}</td>
                   <td>
-                    <span className="badge badge-neutral" style={{ textTransform: 'capitalize' }}>
+                    <span className="badge badge-info" style={{ textTransform: 'capitalize' }}>
                       {p.person_type}
                     </span>
                   </td>
-                  <td className="mono">{new Date(p.enrollment_date).toLocaleDateString()}</td>
                   <td>
-                    <span className="badge badge-good">{p.num_embeddings} photo(s)</span>
+                    {p.person_type === 'student' ? (
+                      <span>{p.class_name ? `${p.class_name} (${p.section || 'All'})` : 'Student'}</span>
+                    ) : (
+                      <span>{p.department || 'General'}</span>
+                    )}
                   </td>
                   <td>
-                    <button
-                      className={`btn btn-sm ${p.is_active ? 'btn-gold' : 'btn-ghost'}`}
-                      onClick={() => handleToggleActive(p.person_id, p.is_active)}
-                    >
-                      {p.is_active ? 'Active' : 'Deactivated'}
-                    </button>
+                    <span className="badge badge-info" style={{ fontWeight: 600 }}>
+                      {p.num_embeddings || 0} vectors
+                    </span>
+                  </td>
+                  <td style={{ color: 'var(--ink-muted)' }}>
+                    {new Date(p.enrollment_date).toLocaleDateString()}
                   </td>
                   <td>
-                    <div style={{ display: 'flex', gap: '8px' }}>
-                      <button className="btn btn-sm btn-outline" onClick={() => handleViewDetail(p.person_id)}>
-                        Details
+                    <span className={`badge ${p.is_active ? 'badge-success' : 'badge-danger'}`}>
+                      {p.is_active ? 'Active' : 'Inactive'}
+                    </span>
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => handleOpenDetail(p.person_id)}
+                      >
+                        View Dossier
                       </button>
-                      <button className="btn btn-sm btn-danger" onClick={() => handleDeletePerson(p.person_id)}>
-                        <Trash2 size={12} />
+                      <button
+                        className={`btn btn-sm ${p.is_active ? 'btn-ghost' : 'btn-outline'}`}
+                        style={{ color: p.is_active ? 'var(--warn)' : 'var(--good)' }}
+                        onClick={() => handleToggleStatus(p.person_id, p.is_active)}
+                      >
+                        {p.is_active ? 'Deactivate' : 'Activate'}
                       </button>
                     </div>
                   </td>
@@ -1032,10 +1187,15 @@ function PeopleView({ headers }: { headers: any }) {
       {/* MODAL 1: ADD / ENROLL PERSON */}
       {showAddModal && (
         <div className="modal-overlay">
-          <div className="modal-box" style={{ maxWidth: '640px' }}>
+          <div className="modal-box" style={{ maxWidth: '860px', width: '92vw' }}>
             <div className="modal-header">
-              <h2>Enroll Student/Staff Member</h2>
-              <button className="btn-close" onClick={() => { setShowAddModal(false); setFormError(''); setFormSuccess(''); }}>
+              <div>
+                <h2>Enroll Student/Staff Member</h2>
+                <div style={{ fontSize: '12px', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                  Multi-photo guided biometric enrollment (Minimum 4, Maximum 7 photos)
+                </div>
+              </div>
+              <button className="btn-close" onClick={() => { setShowAddModal(false); resetEnrollmentForm(); }}>
                 <X size={20} />
               </button>
             </div>
@@ -1217,30 +1377,106 @@ function PeopleView({ headers }: { headers: any }) {
                     </div>
                   </>
                 )}
+              </div>
 
-                <div className="form-group" style={{ gridColumn: '1 / -1' }}>
-                  <label>Frontal Face Portrait *</label>
-                  <input
-                    type="file"
-                    className="form-control"
-                    accept="image/jpeg,image/png"
-                    onChange={e => setFormFile(e.target.files?.[0] || null)}
-                    required
-                  />
-                  <span style={{ fontSize: '11px', color: 'var(--ink-muted)' }}>
-                    Upload a high-quality, front-facing portrait. Must contain a single face.
+              {/* MULTI-PHOTO BIOMETRIC ENROLLMENT SLOTS */}
+              <div className="enroll-section-header">
+                <div>
+                  <h3 style={{ fontSize: '14px', fontWeight: 700, margin: 0, color: 'var(--ink-900)' }}>
+                    Biometric Face Capture Slots (Min 4, Max 7)
+                  </h3>
+                  <span style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}>
+                    Attach high-resolution photos matching each guided head angle to maximize recognition accuracy.
                   </span>
+                </div>
+                <div className={`enroll-counter-badge ${totalSelectedPhotos >= 4 ? 'ready' : 'pending'}`}>
+                  {totalSelectedPhotos >= 4 ? `✓ Ready (${totalSelectedPhotos}/7 attached)` : `⚠ ${totalSelectedPhotos} / 4 minimum attached`}
                 </div>
               </div>
 
+              <div className="enroll-slots-grid">
+                {ENROLLMENT_SLOTS.map((slot, index) => {
+                  const file = slotFiles[slot.id]
+                  const preview = slotPreviews[slot.id]
+                  const fileInputId = `slot-input-${slot.id}`
+
+                  return (
+                    <div
+                      key={slot.id}
+                      className={`enroll-slot-card ${file ? 'has-file' : ''}`}
+                      onClick={() => {
+                        if (!file) {
+                          document.getElementById(fileInputId)?.click()
+                        }
+                      }}
+                    >
+                      <div className="enroll-slot-header">
+                        <span className="enroll-slot-title">
+                          <span>{slot.icon}</span> {index + 1}. {slot.label}
+                        </span>
+                        <span className={`enroll-slot-badge ${slot.required ? 'required' : 'optional'}`}>
+                          {slot.required ? 'Required' : 'Optional'}
+                        </span>
+                      </div>
+
+                      <div className="enroll-slot-guide">
+                        {slot.guide}
+                      </div>
+
+                      <div className="enroll-slot-preview-box">
+                        {preview ? (
+                          <>
+                            <img src={preview} alt={slot.label} className="enroll-slot-preview-img" />
+                            <button
+                              type="button"
+                              className="enroll-slot-remove-btn"
+                              title="Remove photo"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                handleSlotFileChange(slot.id, null)
+                                const input = document.getElementById(fileInputId) as HTMLInputElement
+                                if (input) input.value = ''
+                              }}
+                            >
+                              <X size={13} />
+                            </button>
+                          </>
+                        ) : (
+                          <div className="enroll-slot-empty">
+                            <Camera size={22} color="var(--ink-muted)" />
+                            <span>Click to attach</span>
+                            <span style={{ fontSize: '9.5px', opacity: 0.75 }}>{slot.angle}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <input
+                        id={fileInputId}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0] || null
+                          handleSlotFileChange(slot.id, f)
+                        }}
+                      />
+
+                      <div style={{ marginTop: '8px', fontSize: '10.5px', textAlign: 'center', fontWeight: 600, color: file ? 'var(--good)' : 'var(--ink-muted)' }}>
+                        {file ? '✓ Photo Attached' : (slot.required ? '• Required Slot' : '• Optional Slot')}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
               {formError && (
-                <div style={{ color: 'var(--bad)', margin: '12px 0', fontSize: '12px', fontWeight: 600 }}>
+                <div style={{ color: 'var(--bad)', margin: '12px 0', fontSize: '12px', fontWeight: 600, whiteSpace: 'pre-line' }}>
                   ✗ {formError}
                 </div>
               )}
 
               {formSuccess && (
-                <div style={{ color: 'var(--good)', margin: '12px 0', fontSize: '12px', fontWeight: 600 }}>
+                <div style={{ color: 'var(--good)', margin: '12px 0', fontSize: '12px', fontWeight: 600, whiteSpace: 'pre-line' }}>
                   ✓ {formSuccess}
                 </div>
               )}
@@ -1249,13 +1485,17 @@ function PeopleView({ headers }: { headers: any }) {
                 <button
                   type="button"
                   className="btn btn-ghost"
-                  onClick={() => { setShowAddModal(false); setFormError(''); setFormSuccess(''); }}
+                  onClick={() => { setShowAddModal(false); resetEnrollmentForm(); }}
                   disabled={submitLoading}
                 >
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-crimson" disabled={submitLoading}>
-                  {submitLoading ? 'Registering...' : 'Enroll & Index'}
+                <button
+                  type="submit"
+                  className="btn btn-crimson"
+                  disabled={submitLoading || totalSelectedPhotos < 4}
+                >
+                  {submitLoading ? 'Registering & Assessing...' : `Enroll & Index (${totalSelectedPhotos} Photos)`}
                 </button>
               </div>
             </form>
