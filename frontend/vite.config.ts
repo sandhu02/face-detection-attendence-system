@@ -7,6 +7,11 @@ export default defineConfig({
   server: {
     port: 3000,
     host: true,
+    allowedHosts: [
+      '.localhost', 
+      '.ngrok.io',
+      '.ngrok-free.dev'
+    ],
     proxy: {
       '/auth': {
         target: 'http://localhost:8000',
